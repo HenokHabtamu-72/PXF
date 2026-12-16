@@ -388,7 +388,71 @@ int main (int argc, char* argv[])
                          br.numShown(), rowComp != nullptr && rowComp != &br ? 1 : 0, early ? 0 : 1, wanted ? 1 : 0, released ? 1 : 0);
             ok = ok && ! early && wanted && released;
         }
+
+        // your own presets: save, find, rename (the star follows), delete; favorites kept in a scratch file
+        {
+            FavoritesStore fav;
+            const auto favFile = juce::File::createTempFile ("favorites.xml");
+            fav.setFile (favFile);
+            auto mine = proc->captureState ("zz Browser Check", "Leads");
+            juce::String err;
+            const bool saved = PresetLibrary::saveUserPreset (mine, err);
+            auto findMine = [] (const juce::String& name)
+            {
+                for (auto& u : PresetLibrary::loadUserPresets())
+                    if (u.name == name) return u;
+                return Preset {};
+            };
+            auto found = findMine ("zz Browser Check");
+            const bool foundOk = found.file.existsAsFile() && found.category == "Leads";
+            fav.setFavorite (PresetLibrary::keyFor (found), true);
+            const auto oldKey = PresetLibrary::keyFor (found);
+            const bool renamed = PresetLibrary::renameUserPreset (found, "zz Browser Check 2", err);
+            fav.rename (oldKey, PresetLibrary::keyFor (found));
+            FavoritesStore reread;
+            reread.setFile (favFile);
+            const bool starMoved = reread.isFavorite (PresetLibrary::keyFor (found)) && ! reread.isFavorite (oldKey);
+            const bool renamedOnDisk = findMine ("zz Browser Check 2").file.existsAsFile() && ! findMine ("zz Browser Check").file.existsAsFile();
+            const bool deleted = PresetLibrary::deleteUserPreset (found) && ! findMine ("zz Browser Check 2").file.existsAsFile();
+            favFile.deleteFile();
+            std::printf ("user presets: saved %d, found %d, renamed %d (on disk %d, star moved %d), deleted %d%s\n", saved ? 1 : 0,
+                         foundOk ? 1 : 0, renamed ? 1 : 0, renamedOnDisk ? 1 : 0, starMoved ? 1 : 0, deleted ? 1 : 0,
+                         err.isNotEmpty() ? (" (" + err + ")").toRawUTF8() : "");
+            ok = ok && saved && foundOk && renamed && renamedOnDisk && starMoved && deleted;
+        }
         std::printf ("%s\n", ok ? "PREVIEW OK" : "PREVIEW FAILED");
+
+        // optional: pictures of the browser's other states (favorites, your presets, saving, no results)
+        if (args.size() > 2)
+        {
+            const juce::File outDir (args[2]);
+            outDir.createDirectory();
+            PresetBrowser br (*proc);
+            br.setBounds (0, 0, 1280, 668);
+            br.setVisible (true);
+            for (int k = 0; k < 40; ++k) br.refresh();
+            auto snap = [&] (const juce::String& name)
+            {
+                const auto f = outDir.getChildFile (name + ".png");
+                f.deleteFile();
+                juce::PNGImageFormat png;
+                if (auto os = f.createOutputStream()) png.writeImageToStream (br.createComponentSnapshot (br.getLocalBounds()), *os);
+                std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+            };
+            br.setTab (PresetBrowser::tabFavorites);
+            snap ("browser_favorites");
+            br.setTab (PresetBrowser::tabUser);
+            snap ("browser_user");
+            for (auto* c : br.getChildren())
+                if (auto* btn = dynamic_cast<juce::TextButton*> (c))
+                    if (btn->isVisible() && btn->getButtonText() == "Save" && btn->onClick != nullptr) { btn->onClick(); break; }
+            snap ("browser_saving");
+            br.setTab (PresetBrowser::tabAll);
+            for (auto* c : br.getChildren())
+                if (auto* ed = dynamic_cast<juce::TextEditor*> (c))
+                    if (ed->isVisible() && ed->getTextToShowWhenEmpty().startsWith ("Search")) { ed->setText ("xyzzy nothing", false); if (ed->onTextChange) ed->onTextChange(); break; }
+            snap ("browser_nothing");
+        }
         return ok ? 0 : 1;
     }
 
