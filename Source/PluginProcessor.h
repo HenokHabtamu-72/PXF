@@ -49,7 +49,7 @@ public:
     juce::MidiKeyboardState keyboardState;
 
     juce::String currentPresetName { "Init" };
-    juce::String currentPresetCategory { "Pad" };
+    juce::String currentPresetCategory { "Synths" };
     int currentFactoryIndex = -1;
     std::atomic<int> planetIndex { 2 };
     std::atomic<int> themeIndex { 0 };

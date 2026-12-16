@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Common.h"
+#include "PhysicalParams.h"
+#include "SpectralParams.h"
+#include "ModulationParams.h"
 
 namespace planets
 {
@@ -105,6 +108,12 @@ struct ParamIndices
     std::array<int, kNumMacros> macro {};
     GlobalIdx g {};
     std::array<FxIdx, kNumFx> fx {};
+
+    PhysicalParamIdx phys {};      // PhysicalParams.h
+
+    SpectralParamIdx spec {};      // SpectralParams.h
+
+    ModulationParamIdx modx {};    // ModulationParams.h
 };
 
 class ParamRegistry
@@ -173,6 +182,6 @@ enum WarpMode
     wFlip, wQuantize, wFold, wDrive, wRectify, wFm, wAm, wRm, kNumWarps
 };
 
-enum EngineMode { engWavetable = 0, engAnalog, engFm, engAdditive, engGranular };
+enum EngineMode { engWavetable = 0, engAnalog, engFm, engAdditive, engGranular, engModal, engChaos, engSpectral, kNumEngines };
 
 } // namespace planets

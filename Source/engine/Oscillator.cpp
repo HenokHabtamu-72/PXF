@@ -544,6 +544,12 @@ void Osc::noteOn (OscState& st, const OscBlock& p, float phaseParam, float phase
         st.scan = 0.0;
         st.spawnCountdown = 0.0f;
     }
+
+    if (p.engine == engModal)
+        Physical::noteOn (st.phys, p);
+
+    if (p.engine == engChaos || p.engine == engSpectral)
+        Spectral::noteOn (st.spec, p);
 }
 
 void Osc::render (OscState& st, const OscBlock& p, float sr, int n, const float* modSrc, float* outL, float* outR, float* mono) noexcept
@@ -553,6 +559,18 @@ void Osc::render (OscState& st, const OscBlock& p, float sr, int n, const float*
     if (p.engine == engGranular)
     {
         renderGranular (st, p, sr, n, outL, outR, mono);
+        return;
+    }
+
+    if (p.engine == engModal)
+    {
+        Physical::render (st.phys, p, sr, n, modSrc, outL, outR, mono);
+        return;
+    }
+
+    if (p.engine == engChaos || p.engine == engSpectral)
+    {
+        Spectral::render (st.spec, p, sr, n, modSrc, outL, outR, mono);
         return;
     }
 

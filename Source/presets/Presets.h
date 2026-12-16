@@ -6,6 +6,8 @@
 
 namespace planets
 {
+class SynthEngine;
+
 struct PresetMod
 {
     int src = msNone;
@@ -57,5 +59,11 @@ public:
     static std::vector<Preset> loadUserPresets();
     static bool saveUserPreset (const Preset& p, juce::String& error);
 };
+
+/** Every parameter's plain value for this preset (defaults where the preset sets nothing). */
+std::vector<float> resolvePresetValues (const Preset& p);
+
+/** Applies everything except parameter values: modulation matrix, LFO shapes, FX order. */
+void applyPresetEngineState (const Preset& p, SynthEngine& engine);
 
 } // namespace planets

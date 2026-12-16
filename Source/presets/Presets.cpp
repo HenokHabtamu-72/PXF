@@ -1,11 +1,11 @@
 #include "Presets.h"
+#include "../engine/SynthEngine.h"
 
 namespace planets
 {
 const juce::StringArray& PresetLibrary::categories()
 {
-    static const juce::StringArray c { "Bass", "Lead", "Pad", "Pluck", "Keys", "Bell", "Arp", "Chord", "Texture",
-                                       "Drone", "Atmos", "Vocal", "Brass", "Strings", "FX", "Drum" };
+    static const juce::StringArray c { "Arps", "Basses", "Synths", "Keys", "Plucks", "Leads", "FX", "Textures" };
     return c;
 }
 
@@ -149,6 +149,41 @@ bool PresetLibrary::saveUserPreset (const Preset& p, juce::String& error)
     }
     error = "Could not write " + file.getFullPathName();
     return false;
+}
+
+// ------------------------------------------------------------------------------------------
+std::vector<float> resolvePresetValues (const Preset& p)
+{
+    const auto& reg = ParamRegistry::get();
+    std::vector<float> target ((size_t) reg.size());
+    for (int i = 0; i < reg.size(); ++i) target[(size_t) i] = reg.def (i).defV;
+    for (auto& v : p.values)
+    {
+        const int idx = reg.find (v.first);
+        if (idx >= 0) target[(size_t) idx] = v.second;
+    }
+    return target;
+}
+
+void applyPresetEngineState (const Preset& p, SynthEngine& engine)
+{
+    const auto& reg = ParamRegistry::get();
+    engine.matrix.clear();
+    int slot = 0;
+    for (auto& m : p.mods)
+    {
+        const int d = reg.find (m.dest);
+        if (d < 0 || ! reg.def (d).modulatable || slot >= kNumSlots) continue;
+        ModSlot s;
+        s.src = m.src; s.dest = d; s.amount = m.amount; s.bipolar = m.bipolar; s.aux = m.aux; s.curve = m.curve;
+        engine.matrix.set (slot++, s);
+    }
+
+    for (int l = 0; l < kNumLfos; ++l)
+        engine.lfoShapes.setPoints (l, p.lfo[(size_t) l].empty() ? LfoShapes::library (0) : p.lfo[(size_t) l]);
+
+    if (p.fxOrder.isNotEmpty()) engine.fx.orderFromString (p.fxOrder);
+    else engine.fx.setOrder (FxChain::defaultOrder());
 }
 
 } // namespace planets

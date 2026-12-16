@@ -215,6 +215,12 @@ void SynthEngine::bindParameters (juce::AudioProcessorValueTreeState& apvts)
     }
 }
 
+void SynthEngine::bindParameters (std::atomic<float>* values)
+{
+    for (int i = 0; i < reg.size(); ++i)
+        raw[(size_t) i] = values + i;
+}
+
 void SynthEngine::prepare (double newRate, int)
 {
     sampleRate = newRate > 0.0 ? newRate : 48000.0;
@@ -223,6 +229,9 @@ void SynthEngine::prepare (double newRate, int)
         for (auto& f : v.filt)
             f.prepare (sr, (int) (sr / 18.0f) + 8);
     fx.prepare (sr, kBlock);
+    physical.prepare (sr);
+    spectral.prepare (sr);
+    modx.prepare (sr);
     reset();
 }
 
@@ -242,6 +251,9 @@ void SynthEngine::reset() noexcept
     limGain = 1.0f;
     bendSmooth = bend;
     fx.reset();
+    physical.reset();
+    spectral.reset();
+    modx.reset();
     for (auto& n : display.noteOn) n.store (false);
 }
 
@@ -511,13 +523,17 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, float fromPitch) no
         v.lfoGain[l] = 1.0f;
     }
 
-    for (int o = 0; o < kNumOsc; ++o)
     {
-        const auto& oi = ix.osc[(size_t) o];
-        OscBlock ob;
-        ob.engine = (int) std::lround (base[(size_t) oi.engine]);
-        Osc::noteOn (v.osc[o], ob, base[(size_t) oi.phase], base[(size_t) oi.phaseRand], base[(size_t) oi.retrig] >= 0.5f);
+        const ParamView spv { base.data(), baseNorm.data(), destSlot.data(), v.off, &reg.def (0) };
+        for (int o = 0; o < kNumOsc; ++o)
+        {
+            const auto& oi = ix.osc[(size_t) o];
+            OscBlock ob = makeOscBlock (spv, v, o);
+            Osc::noteOn (v.osc[o], ob, base[(size_t) oi.phase], base[(size_t) oi.phaseRand], base[(size_t) oi.retrig] >= 0.5f);
+        }
     }
+    modx.voiceStart (v.modv, note, vel);
+    physical.noteOn (note, vel);
     v.sub.phase = 0.0f;
 
     for (int f = 0; f < kNumFilters; ++f)
@@ -774,6 +790,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     gsrc[msAftertouch] = nv != nullptr ? std::max (aftertouch, nv->polyAt) : aftertouch;
     gsrc[msConst] = 1.0f;
     gsrc[msNone] = 0.0f;
+    modx.writeGlobalSources (gsrc);
 
     std::fill (globalOff, globalOff + kNumSlots, 0.0f);
     for (int a = 0; a < numAct; ++a)
@@ -840,6 +857,9 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
         }
     }
 
+    // ---------------- extra modulators ----------------
+    modx.advanceGlobal (gpv, dt, host.bpm, blockPpq, host.playing);
+
     // ---------------- voices ----------------
     std::fill (mixL, mixL + n, 0.0f);
     std::fill (mixR, mixR + n, 0.0f);
@@ -853,6 +873,9 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
             noteHz[numNotes++] = noteToHz (v.pitch);
     }
     voicesSounding = sounding;
+
+    // ---------------- shared resonant body ----------------
+    physical.process (mixL, mixR, n, gpv);
 
     // ---------------- FX ----------------
     FxContext ctx;
@@ -989,7 +1012,12 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
         b.grReverse = pv.get (oi.grReverse);
         b.grStereo = pv.get (oi.grStereo);
     }
-    juce::ignoreUnused (v);
+    b.velocity = v.vel;
+    b.note = v.note;
+    if (b.engine == engModal)
+        Physical::fill (pv, o, b.phys);
+    if (b.engine == engChaos || b.engine == engSpectral)
+        Spectral::fill (pv, o, spectral, b.spec);
     return b;
 }
 
@@ -1053,6 +1081,8 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         const float age = v.lfo[l].age;
         v.lfoGain[l] = age < del ? 0.0f : (rise > 0.001f ? clamp01 ((age - del) / rise) : 1.0f);
     }
+
+    modx.voiceSources (v.modv, s, gsrc, vpv, dt);
 
     // ---------------- voice modulation ----------------
     std::fill (v.off, v.off + kNumSlots, 0.0f);

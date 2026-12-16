@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "planets/PlanetRenderer.h"
+#include "presets/HeadlessSynth.h"
 
 using namespace planets;
 
@@ -12,13 +13,13 @@ struct Note { double start, len; int note; float vel; };
 std::vector<Note> phraseFor (const juce::String& cat)
 {
     std::vector<Note> n;
-    if (cat == "Bass")
+    if (cat == "Basses")
     {
         const int seq[] = { 36, 36, 39, 36, 41, 36, 43, 34 };
         for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.5, 0.42, seq[i], i % 2 ? 0.7f : 0.95f });
         n.push_back ({ 4.2, 1.6, 31, 0.9f });
     }
-    else if (cat == "Lead" || cat == "Pluck" || cat == "Bell" || cat == "Keys" || cat == "Arp" || cat == "Brass" || cat == "Drum")
+    else if (cat == "Leads" || cat == "Plucks" || cat == "Keys" || cat == "Arps")
     {
         const int seq[] = { 60, 63, 67, 70, 72, 70, 67, 63 };
         for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.375, 0.3, seq[i], 0.85f });
@@ -239,6 +240,25 @@ int main (int argc, char* argv[])
             }
         }
         std::printf ("worst realtime factor: %.3f\n", worstCpu);
+        return 0;
+    }
+
+    if (cmd == "headless")
+    {
+        // renders a preset through HeadlessSynth (background engine) and reports level + speed
+        const int idx = juce::jlimit (0, (int) presets.size() - 1, args.size() > 1 ? args[1].getIntValue() : 0);
+        HeadlessSynth hs;
+        hs.prepare (sr);
+        hs.load (presets[(size_t) idx]);
+        juce::AudioBuffer<float> a;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        hs.renderNote (a, 60, 0.8f, 1.5, 3.0);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        double e = 0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < a.getNumSamples(); ++i) e += (double) a.getSample (c, i) * a.getSample (c, i);
+        std::printf ("%s: rms %.1f dB, peak %.1f dB, rendered 3 s in %.0f ms\n", presets[(size_t) idx].name.toRawUTF8(),
+                     gainToDb ((float) std::sqrt (e / (2.0 * a.getNumSamples()))), gainToDb (a.getMagnitude (0, a.getNumSamples())), ms);
         return 0;
     }
 

@@ -4,6 +4,8 @@
 #include "Params.h"
 #include "Wavetables.h"
 #include "Granular.h"
+#include "PhysicalEngine.h"
+#include "SpectralEngine.h"
 
 namespace planets
 {
@@ -32,6 +34,12 @@ struct OscBlock
     const GrainSource* grain = nullptr;
     float grPos = 0.3f, grSize = 0.08f, grDensity = 20, grSpray = 0.1f, grScan = 0, grPitchRand = 0;
     float grShape = 0.3f, grReverse = 0, grStereo = 0.5f;
+    float velocity = 0.8f;              // note velocity of the voice
+    int note = 60;                      // MIDI note of the voice
+
+    PhysicalOscBlock phys;              // Modal engine (PhysicalEngine.h)
+
+    SpectralOscBlock spec;              // Chaos + Spectral engines (SpectralEngine.h)
 };
 
 struct Grain
@@ -66,6 +74,10 @@ struct OscState
     Grain grains[kMaxGrains];
     double scan = 0.0;
     float spawnCountdown = 0.0f;
+
+    PhysicalOscState phys;              // Modal engine
+
+    SpectralOscState spec;              // Chaos + Spectral engines
 
     Rng rng { freshSeed() };
 };

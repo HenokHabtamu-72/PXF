@@ -162,14 +162,7 @@ void PlanetsProcessor::setStateInformation (const void* data, int sizeInBytes)
 void PlanetsProcessor::applyPreset (const Preset& p)
 {
     const auto& reg = ParamRegistry::get();
-    std::vector<float> target ((size_t) reg.size());
-    for (int i = 0; i < reg.size(); ++i) target[(size_t) i] = reg.def (i).defV;
-    for (auto& v : p.values)
-    {
-        const int idx = reg.find (v.first);
-        if (idx >= 0) target[(size_t) idx] = v.second;
-    }
-
+    const auto target = resolvePresetValues (p);
     for (int i = 0; i < reg.size(); ++i)
     {
         if (auto* prm = apvts.getParameter (reg.def (i).id))
@@ -180,25 +173,10 @@ void PlanetsProcessor::applyPreset (const Preset& p)
         }
     }
 
-    engine.matrix.clear();
-    int slot = 0;
-    for (auto& m : p.mods)
-    {
-        const int d = reg.find (m.dest);
-        if (d < 0 || ! reg.def (d).modulatable || slot >= kNumSlots) continue;
-        ModSlot s;
-        s.src = m.src; s.dest = d; s.amount = m.amount; s.bipolar = m.bipolar; s.aux = m.aux; s.curve = m.curve;
-        engine.matrix.set (slot++, s);
-    }
-
-    for (int l = 0; l < kNumLfos; ++l)
-        engine.lfoShapes.setPoints (l, p.lfo[(size_t) l].empty() ? LfoShapes::library (0) : p.lfo[(size_t) l]);
+    applyPresetEngineState (p, engine);
 
     for (int i = 0; i < kNumMacros; ++i)
         setMacroName (i, p.macroNames[(size_t) i].isNotEmpty() ? p.macroNames[(size_t) i] : "Macro " + juce::String (i + 1));
-
-    if (p.fxOrder.isNotEmpty()) engine.fx.orderFromString (p.fxOrder);
-    else engine.fx.setOrder (FxChain::defaultOrder());
 
     currentPresetName = p.name;
     currentPresetCategory = p.category;
@@ -243,7 +221,7 @@ void PlanetsProcessor::initSound()
 {
     Preset p;
     p.name = "Init";
-    p.category = "Pad";
+    p.category = "Synths";
     p.planet = planetIndex.load();
     applyPreset (p);
     currentFactoryIndex = -1;

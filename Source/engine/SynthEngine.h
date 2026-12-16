@@ -9,6 +9,9 @@
 #include "Filters.h"
 #include "Wavetables.h"
 #include "Granular.h"
+#include "PhysicalEngine.h"
+#include "SpectralEngine.h"
+#include "ModulationEngine.h"
 #include "../fx/FxChain.h"
 
 namespace planets
@@ -88,6 +91,7 @@ struct Voice
     float off[kNumSlots] {};
 
     OscState osc[kNumOsc];
+    ModVoiceState modv;          // ModulationEngine.h
     SubState sub;
     NoiseState noise;
     FilterUnit filt[kNumFilters];
@@ -105,6 +109,8 @@ public:
     ~SynthEngine();
 
     void bindParameters (juce::AudioProcessorValueTreeState& apvts);
+    /** Binds to a plain array of ParamRegistry::size() values (headless rendering). */
+    void bindParameters (std::atomic<float>* values);
     void prepare (double sampleRate, int maxBlock);
     void reset() noexcept;
     void process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const HostInfo& host) noexcept;
@@ -125,6 +131,12 @@ public:
     LfoShapes lfoShapes;
     FxChain fx;
     EngineDisplay display;
+
+    PhysicalGlobal physical;     // shared resonant body (PhysicalEngine.h)
+
+    SpectralGlobal spectral;     // analysed sources for the Spectral engine (SpectralEngine.h)
+
+    ModulationGlobal modx;       // extra modulators (ModulationEngine.h)
 
 private:
     struct ActiveSlot { int src, aux, d; float amount, curve; bool bipolar, voiceDest; };

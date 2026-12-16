@@ -1,4 +1,5 @@
 #include "Presets.h"
+#include "FactoryPresetsExt.h"
 #include "../engine/ModMatrix.h"
 
 namespace planets
@@ -29,11 +30,11 @@ namespace
         auto add = [&] (PB& b) { out.push_back (b.p); };
 
         {
-            PB b ("Init", "Pad", 2, "A plain saw. Start here.");
+            PB b ("Init", "Synths", 2, "A plain saw. Start here.");
             add (b);
         }
         {
-            PB b ("Red Dust Bass", "Bass", 4, "test");
+            PB b ("Red Dust Bass", "Basses", 4, "test");
             b.v ("oscA_engine", 1).v ("oscA_an_shape", 0.667f).v ("oscA_uni", 3).v ("oscA_detune", 0.15f)
              .v ("sub_on", 1).v ("sub_level", 0.5f)
              .v ("filt1_on", 1).v ("filt1_type", 2).v ("filt1_cutoff", 300.0f).v ("filt1_res", 0.35f).v ("filt1_drive", 0.3f)
@@ -44,7 +45,7 @@ namespace
             add (b);
         }
         {
-            PB b ("Choir of Titan", "Pad", 12, "test");
+            PB b ("Choir of Titan", "Textures", 12, "test");
             b.v ("oscA_engine", 4).v ("oscA_gr_src", 1).v ("oscA_gr_density", 30.0f).v ("oscA_gr_size", 0.12f)
              .v ("oscB_on", 1).v ("oscB_engine", 3).v ("oscB_add_famt", 0.6f).v ("oscB_level", 0.5f)
              .v ("env1_attack", 0.8f).v ("env1_release", 2.5f)
@@ -54,13 +55,16 @@ namespace
             add (b);
         }
         {
-            PB b ("FM Glass", "Bell", 8, "test");
+            PB b ("FM Glass", "Keys", 8, "test");
             b.v ("oscA_engine", 2).v ("oscA_pos", 0.0f).v ("oscA_fm_ratio", 3.5f).v ("oscA_fm_index", 0.5f)
              .v ("env1_attack", 0.001f).v ("env1_decay", 1.5f).v ("env1_sustain", 0.0f).v ("env1_release", 1.2f)
              .m (msEnv2, "oscA_fm_index", 0.4f)
              .v ("fx_delay_on", 1).v ("fx_atmos_on", 1);
             add (b);
         }
+        addPhysicalPresets (out);
+        addSpectralPresets (out);
+        addModulationPresets (out);
         return out;
     }
 }
