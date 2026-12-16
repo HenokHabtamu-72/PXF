@@ -51,40 +51,4 @@ private:
     std::array<float, 4> mx {}, my {}, mz {};
 };
 
-/** Factory + user preset browser (overlay). */
-class PresetBrowser : public juce::Component, private juce::ListBoxModel
-{
-public:
-    explicit PresetBrowser (PlanetsProcessor& p);
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void reload();
-
-    std::function<void (const Preset&, int factoryIndex)> onLoad;
-    std::function<void()> onClose;
-
-private:
-    int getNumRows() override;
-    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
-    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
-    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
-    void filter();
-    void showSaveRow (bool show);
-    void confirmSave();
-
-    PlanetsProcessor& proc;
-    juce::ListBox list { "presets", this };
-    juce::TextEditor search;
-    juce::ComboBox categoryBox, worldBox;
-    juce::TextButton userBtn { "USER" }, saveBtn { "SAVE CURRENT" }, closeBtn { "CLOSE" }, folderBtn { "FOLDER" };
-    juce::TextEditor saveName;
-    juce::ComboBox saveCategory;
-    juce::TextButton saveOk { "SAVE" }, saveCancel { "CANCEL" };
-    juce::String status;
-    bool saving = false;
-    std::vector<Preset> user;
-    struct Entry { const Preset* p; int factoryIndex; };
-    std::vector<Entry> shown;
-    int selectedRow = -1;
-};
 } // namespace planets

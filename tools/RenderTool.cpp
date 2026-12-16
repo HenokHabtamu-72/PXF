@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "planets/PlanetRenderer.h"
 #include "presets/HeadlessSynth.h"
+#include "ui/Browser.h"
 
 using namespace planets;
 
@@ -260,6 +261,135 @@ int main (int argc, char* argv[])
         std::printf ("%s: rms %.1f dB, peak %.1f dB, rendered 3 s in %.0f ms\n", presets[(size_t) idx].name.toRawUTF8(),
                      gainToDb ((float) std::sqrt (e / (2.0 * a.getNumSamples()))), gainToDb (a.getMagnitude (0, a.getNumSamples())), ms);
         return 0;
+    }
+
+    if (cmd == "preview")
+    {
+        // preset browser audition: render every preview clip, then run the player through the processor
+        const int n = juce::jlimit (1, (int) presets.size(), args.size() > 1 ? args[1].getIntValue() : (int) presets.size());
+        HeadlessSynth hs;
+        double worstMs = 0.0, totalMs = 0.0;
+        int bad = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            juce::AudioBuffer<float> clip;
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            PreviewPlayer::renderClip (hs, presets[(size_t) i], sr, clip);
+            const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            worstMs = std::max (worstMs, ms);
+            totalMs += ms;
+            const float rms = gainToDb (std::max (clip.getRMSLevel (0, 0, clip.getNumSamples()), clip.getRMSLevel (1, 0, clip.getNumSamples())));
+            const bool quiet = rms < -45.0f;
+            bad += quiet ? 1 : 0;
+            std::printf ("%3d %-28s %-9s %5.2f s  rms %6.1f dB  %5.1f ms%s\n", i, presets[(size_t) i].name.toRawUTF8(),
+                         presets[(size_t) i].category.toRawUTF8(), clip.getNumSamples() / sr, rms, ms, quiet ? "  QUIET" : "");
+        }
+        std::printf ("clips: %d rendered, mean %.1f ms, worst %.1f ms, %d quiet\n", n, totalMs / n, worstMs, bad);
+
+        // the player, mixed by the processor after the engine (no notes played, so only the preview sounds)
+        auto& pv = proc->preview;
+        pv.setEnabled (true);
+        pv.setGainDb (-6.0f);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> block (2, 512);
+        std::vector<float> outL;
+        auto run = [&] (double seconds)
+        {
+            const int blocks = (int) std::ceil (seconds * sr / 512.0);
+            for (int b = 0; b < blocks; ++b)
+            {
+                midi.clear();
+                block.clear();
+                proc->processBlock (block, midi);
+                pv.pump();
+                for (int i = 0; i < 512; ++i) outL.push_back (block.getSample (0, i));
+            }
+        };
+        auto waitFor = [&] (const Preset& p)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            while (! pv.isCached (p) && juce::Time::getMillisecondCounterHiRes() - t0 < 5000.0)
+            {
+                juce::Thread::sleep (2);
+                pv.pump();
+            }
+            pv.pump();
+            return juce::Time::getMillisecondCounterHiRes() - t0;
+        };
+        auto rmsDb = [&] (size_t from, size_t to)
+        {
+            double e = 0.0;
+            for (size_t i = from; i < to && i < outL.size(); ++i) e += (double) outL[i] * outL[i];
+            return gainToDb ((float) std::sqrt (e / (double) std::max<size_t> (1, to - from)));
+        };
+        auto maxStep = [&] (size_t from, size_t to)
+        {
+            float m = 0.0f;
+            for (size_t i = std::max<size_t> (1, from); i < to && i < outL.size(); ++i) m = std::max (m, std::abs (outL[i] - outL[i - 1]));
+            return m;
+        };
+
+        const auto& a = presets[0];
+        const auto& b = presets[(size_t) std::min (1, (int) presets.size() - 1)];
+        pv.play (a);
+        const double waitA = waitFor (a);
+        const size_t aStart = outL.size();
+        run (1.0);
+        const size_t bStart = outL.size();
+        pv.play (b);
+        const double waitB = waitFor (b);
+        run (1.0);
+        const size_t stopAt = outL.size();
+        pv.stop();
+        run (0.4);
+        const size_t end = outL.size();
+        bool finite = true;
+        for (auto v : outL) finite = finite && std::isfinite (v);
+        std::printf ("player: %s ready after %.0f ms, rms %.1f dB | crossfade to %s after %.0f ms, rms %.1f dB, "
+                     "largest step %.3f (vs %.3f while steady) | after stop: rms %.1f dB, sounding %d | cached %d, retiring %d, finite %d\n",
+                     a.name.toRawUTF8(), waitA, rmsDb (aStart, bStart), b.name.toRawUTF8(), waitB, rmsDb (bStart, stopAt),
+                     maxStep (bStart, bStart + 9600), maxStep (aStart + 4800, aStart + 24000), rmsDb (end - 4800, end),
+                     pv.isSounding() ? 1 : 0, pv.numCached(), pv.numRetiring(), finite ? 1 : 0);
+        bool ok = finite && rmsDb (aStart, bStart) > -45.0f && rmsDb (end - 4800, end) < -90.0f && ! pv.isSounding();
+
+        // the browser's hover logic: rest on the first row, then leave the list
+        {
+            PresetBrowser br (*proc);
+            br.setBounds (0, 0, 1280, 668);
+            br.setVisible (true);
+            br.refresh();
+            auto* rowComp = br.getComponentAt (400, 110);
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            auto ev = [&] (juce::Component* c)
+            {
+                return juce::MouseEvent (src, { 400.0f, 10.0f }, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c,
+                                         juce::Time::getCurrentTime(), { 400.0f, 10.0f }, juce::Time::getCurrentTime(), 0, false);
+            };
+            bool early = false, wanted = false, released = false;
+            if (rowComp != nullptr && rowComp != &br)
+            {
+                rowComp->mouseEnter (ev (rowComp));
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                while (juce::Time::getMillisecondCounterHiRes() - t0 < 400.0)
+                {
+                    br.refresh();
+                    pv.pump();
+                    const double dt = juce::Time::getMillisecondCounterHiRes() - t0;
+                    if (dt < 100.0 && pv.isWanted (presets[0])) early = true;
+                    if (dt > 250.0 && pv.isWanted (presets[0])) wanted = true;
+                    juce::Thread::sleep (10);
+                }
+                rowComp->mouseExit (ev (rowComp));
+                juce::Thread::sleep (160);
+                br.refresh();
+                released = ! pv.isWanted (presets[0]);
+            }
+            std::printf ("browser: %d presets shown, row found %d, silent while passing %d, plays after resting %d, stops after leaving %d\n",
+                         br.numShown(), rowComp != nullptr && rowComp != &br ? 1 : 0, early ? 0 : 1, wanted ? 1 : 0, released ? 1 : 0);
+            ok = ok && ! early && wanted && released;
+        }
+        std::printf ("%s\n", ok ? "PREVIEW OK" : "PREVIEW FAILED");
+        return ok ? 0 : 1;
     }
 
     if (cmd == "bench")

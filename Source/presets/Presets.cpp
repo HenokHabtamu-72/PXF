@@ -66,7 +66,7 @@ Preset Preset::fromTree (const juce::ValueTree& t)
     Preset p;
     p.factory = false;
     p.name = t.getProperty ("name", "Untitled").toString();
-    p.category = t.getProperty ("category", "Pad").toString();
+    p.category = PresetLibrary::normaliseCategory (t.getProperty ("category", "Synths").toString());
     p.description = t.getProperty ("description").toString();
     p.planet = juce::jlimit (0, 64, (int) t.getProperty ("planet", 0));
     p.fxOrder = t.getProperty ("fxorder").toString();
@@ -131,6 +131,13 @@ std::vector<Preset> PresetLibrary::loadUserPresets()
     return out;
 }
 
+juce::File PresetLibrary::userPresetFile (const juce::String& name)
+{
+    auto safe = juce::File::createLegalFileName (name.trim());
+    if (safe.isEmpty()) safe = "Untitled";
+    return userFolder().getChildFile (safe + ".planet");
+}
+
 bool PresetLibrary::saveUserPreset (const Preset& p, juce::String& error)
 {
     const auto dir = userFolder();
@@ -139,9 +146,7 @@ bool PresetLibrary::saveUserPreset (const Preset& p, juce::String& error)
         error = "Could not create " + dir.getFullPathName();
         return false;
     }
-    auto safe = juce::File::createLegalFileName (p.name.trim());
-    if (safe.isEmpty()) safe = "Untitled";
-    const auto file = dir.getChildFile (safe + ".planet");
+    const auto file = userPresetFile (p.name);
     if (auto xml = p.toTree().createXml())
     {
         if (xml->writeTo (file))
@@ -149,6 +154,66 @@ bool PresetLibrary::saveUserPreset (const Preset& p, juce::String& error)
     }
     error = "Could not write " + file.getFullPathName();
     return false;
+}
+
+bool PresetLibrary::renameUserPreset (Preset& p, const juce::String& newName, juce::String& error)
+{
+    const auto name = newName.trim();
+    if (name.isEmpty()) { error = "Type a name"; return false; }
+    if (p.factory || ! p.file.existsAsFile()) { error = "Only your own presets can be renamed"; return false; }
+
+    const auto target = p.file.getParentDirectory().getChildFile (userPresetFile (name).getFileName());
+    if (target != p.file && target.exists()) { error = "A preset called \"" + name + "\" already exists"; return false; }
+
+    Preset renamed = p;
+    renamed.name = name;
+    auto xml = renamed.toTree().createXml();
+    if (xml == nullptr || ! xml->writeTo (target)) { error = "Could not write " + target.getFullPathName(); return false; }
+    if (target != p.file) p.file.deleteFile();
+    p.name = name;
+    p.file = target;
+    return true;
+}
+
+bool PresetLibrary::deleteUserPreset (const Preset& p)
+{
+    if (p.factory || ! p.file.existsAsFile()) return false;
+    return p.file.moveToTrash() || p.file.deleteFile();
+}
+
+juce::String PresetLibrary::normaliseCategory (const juce::String& category)
+{
+    const auto c = category.trim();
+    for (auto& k : categories())
+        if (c.equalsIgnoreCase (k)) return k;
+
+    struct Alias { const char* from; const char* to; };
+    static const Alias aliases[] = {
+        { "arp", "Arps" }, { "sequence", "Arps" }, { "seq", "Arps" },
+        { "bass", "Basses" }, { "sub", "Basses" },
+        { "synth", "Synths" }, { "pad", "Synths" }, { "pads", "Synths" }, { "chord", "Synths" }, { "chords", "Synths" },
+        { "brass", "Synths" }, { "strings", "Synths" }, { "vocal", "Synths" }, { "vox", "Synths" },
+        { "key", "Keys" }, { "bell", "Keys" }, { "bells", "Keys" }, { "organ", "Keys" }, { "piano", "Keys" }, { "mallet", "Keys" },
+        { "pluck", "Plucks" },
+        { "lead", "Leads" },
+        { "fxs", "FX" }, { "sfx", "FX" }, { "drum", "FX" }, { "drums", "FX" }, { "perc", "FX" }, { "hit", "FX" },
+        { "texture", "Textures" }, { "drone", "Textures" }, { "drones", "Textures" }, { "atmos", "Textures" },
+        { "atmosphere", "Textures" }, { "ambient", "Textures" },
+    };
+    for (auto& a : aliases)
+        if (c.equalsIgnoreCase (a.from)) return a.to;
+    return "Synths";
+}
+
+juce::String PresetLibrary::keyFor (const Preset& p)
+{
+    if (p.factory) return "factory:" + p.name;
+    if (p.file != juce::File())
+    {
+        const auto rel = p.file.getRelativePathFrom (userFolder()).replaceCharacter ('\\', '/');
+        return "user:" + rel;
+    }
+    return "user:" + p.name;
 }
 
 // ------------------------------------------------------------------------------------------
