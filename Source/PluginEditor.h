@@ -1,108 +1,33 @@
-/*  PXF · PluginEditor.h
-    Copyright (c) 2026 Henok Habtamu.
-    Released under the GNU Affero General Public License v3.0 — see LICENSE.
-*/
-
 #pragma once
 
 #include "PluginProcessor.h"
-#include "PxfLookAndFeel.h"
-#include "UIComponents.h"
+#include "ui/Widgets.h"
 
-namespace pxf
+namespace planets { class MainView; }
+
+class PlanetsEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
-    class PxfAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                    private juce::Timer
-    {
-    public:
-        explicit PxfAudioProcessorEditor (PxfAudioProcessor&);
-        ~PxfAudioProcessorEditor() override;
+public:
+    explicit PlanetsEditor (PlanetsProcessor&);
+    ~PlanetsEditor() override;
 
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        void mouseDown (const juce::MouseEvent&) override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
 
-    private:
-        void timerCallback() override;
+    /** Offline screenshots (planets_render shot). */
+    int getNumScreenshotViews() const;
+    void showScreenshotView (int v);
+    void advanceForScreenshot();
 
-        void buildSynthPanel();
-        void buildGrainPanel();
-        void buildFxStrip();
+    static constexpr int kWidth = 1280, kHeight = 820;
 
-        void showTab (int tab);
-        void showPresetMenu();
-        void refreshPresetLabel();
-        void refreshSample();
-        void chooseFile();
-        void loadFile (const juce::File&);
-        void syncMonoLegato();
+private:
+    void timerCallback() override;
+    void setScale (float s);
 
-        void paintHeader (juce::Graphics&);
-        juce::Image makeGrainImage() const;
+    PlanetsProcessor& proc;
+    planets::PlanetsLookAndFeel lnf;
+    std::unique_ptr<planets::MainView> view;
 
-        // Not just 'processor': AudioProcessorEditor already has a member by that name.
-        PxfAudioProcessor& pxfProcessor;
-
-        // Declared first so they outlive every component that borrows them.
-        PxfLookAndFeel purpleLnf { theme::purple };
-        PxfLookAndFeel blueLnf   { theme::blue };
-
-        juce::Image filmGrain;
-
-        // ---- header ----
-        TabChip   synthTabButton { "Synth", theme::purple };
-        TabChip   grainTabButton { "Grain", theme::blue };
-        ArrowChip prevPreset { false, theme::purple };
-        ArrowChip nextPreset { true,  theme::purple };
-        juce::Rectangle<int> presetNameArea;
-
-        // ---- panels ----
-        juce::Component synthPanel, grainPanel, fxStrip;
-
-        CardPanel oscCard    { "Oscillators", theme::purple };
-        CardPanel filterCard { "Filter",      theme::purple };
-        CardPanel ampCard    { "Amp Envelope",theme::purple };
-        CardPanel voiceCard  { "Voice",       theme::purple };
-
-        CardPanel grainCard  { "Grain",  theme::blue };
-        CardPanel sampleCard { "Sample", theme::blue };
-
-        CardPanel reverbCard { "Reverb", theme::purple };
-        CardPanel delayCard  { "Delay",  theme::purple };
-        CardPanel dustCard   { "Dust",   theme::purple };
-        CardPanel masterCard { "Master", theme::purple };
-
-        // ---- synth controls ----
-        juce::ComboBox osc1Box, osc2Box;
-        juce::Label    osc1Label { {}, "1" }, osc2Label { {}, "2" };
-
-        std::unique_ptr<KnobCell> mixKnob, detuneKnob, subKnob;
-        std::unique_ptr<KnobCell> cutoffKnob, resoKnob;
-        std::unique_ptr<KnobCell> attackKnob, decayKnob, sustainKnob, releaseKnob;
-        std::unique_ptr<KnobCell> glideKnob;
-
-        ChipButton monoButton   { "Mono",   theme::purple };
-        ChipButton legatoButton { "Legato", theme::purple };
-
-        // ---- grain controls ----
-        juce::TextButton loadButton { "LOAD" };
-        WaveformDisplay  waveform;
-        juce::Label      fileLabel;
-
-        std::unique_ptr<KnobCell> sizeKnob, densityKnob, positionKnob, sprayKnob, pitchKnob, shapeKnob;
-
-        // ---- fx controls ----
-        std::unique_ptr<KnobCell> revSizeKnob, revMixKnob, delayFbKnob, delayMixKnob, dustKnob, volumeKnob;
-        juce::ComboBox delayDivBox;
-
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> osc1Attach, osc2Attach, delayDivAttach;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   monoAttach, legatoAttach;
-
-        std::unique_ptr<juce::FileChooser> chooser;
-
-        int lastSampleVersion = -1;
-        int shownPresetIndex  = -1;   // per-editor, so two instances never fight over it
-
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PxfAudioProcessorEditor)
-    };
-}
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlanetsEditor)
+};

@@ -1,0 +1,324 @@
+// Offline tool: renders presets, analyses them and takes UI screenshots.
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "planets/PlanetRenderer.h"
+
+using namespace planets;
+
+namespace
+{
+struct Note { double start, len; int note; float vel; };
+
+std::vector<Note> phraseFor (const juce::String& cat)
+{
+    std::vector<Note> n;
+    if (cat == "Bass")
+    {
+        const int seq[] = { 36, 36, 39, 36, 41, 36, 43, 34 };
+        for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.5, 0.42, seq[i], i % 2 ? 0.7f : 0.95f });
+        n.push_back ({ 4.2, 1.6, 31, 0.9f });
+    }
+    else if (cat == "Lead" || cat == "Pluck" || cat == "Bell" || cat == "Keys" || cat == "Arp" || cat == "Brass" || cat == "Drum")
+    {
+        const int seq[] = { 60, 63, 67, 70, 72, 70, 67, 63 };
+        for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.375, 0.3, seq[i], 0.85f });
+        n.push_back ({ 3.2, 1.8, 67, 0.9f });
+        n.push_back ({ 3.2, 1.8, 72, 0.8f });
+    }
+    else
+    {
+        const int chord[] = { 48, 55, 60, 63, 67 };
+        for (int c : chord) n.push_back ({ 0.0, 4.5, c, 0.8f });
+    }
+    return n;
+}
+
+struct Stats
+{
+    float peakDb = -120, rmsDb = -120, dc = 0, centroidStd = 0, levelStd = 0, corr = 1, cpu = 0;
+    bool bad = false;
+};
+
+Stats analyse (const juce::AudioBuffer<float>& b, double sr, double heldEnd)
+{
+    Stats s;
+    const int N = b.getNumSamples();
+    const float* L = b.getReadPointer (0);
+    const float* R = b.getReadPointer (1);
+    double sum2 = 0, sumDc = 0, sLR = 0, sLL = 0, sRR = 0;
+    float pk = 0;
+    for (int i = 0; i < N; ++i)
+    {
+        if (! std::isfinite (L[i]) || ! std::isfinite (R[i])) { s.bad = true; continue; }
+        pk = std::max (pk, std::max (std::abs (L[i]), std::abs (R[i])));
+        sum2 += 0.5 * (L[i] * L[i] + R[i] * R[i]);
+        sumDc += 0.5 * (L[i] + R[i]);
+        sLR += L[i] * R[i]; sLL += L[i] * L[i]; sRR += R[i] * R[i];
+    }
+    const int heldN = std::min (N, (int) (heldEnd * sr));
+    s.peakDb = gainToDb (pk);
+    s.rmsDb = gainToDb ((float) std::sqrt (sum2 / std::max (1, heldN)));
+    s.dc = (float) (sumDc / std::max (1, N));
+    s.corr = (float) (sLR / std::sqrt (std::max (1e-12, sLL * sRR)));
+
+    // spectral centroid + level per 2048-sample frame over the held part
+    juce::dsp::FFT fft (11);
+    std::vector<float> buf (4096);
+    std::vector<double> cents, levels;
+    for (int start = (int) (0.15 * sr); start + 2048 < heldN; start += 1024)
+    {
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        double e = 0;
+        for (int i = 0; i < 2048; ++i)
+        {
+            const float w = 0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / 2047.0f);
+            const float x = 0.5f * (L[start + i] + R[start + i]);
+            buf[(size_t) i] = x * w;
+            e += x * x;
+        }
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        double num = 0, den = 0;
+        for (int k = 1; k < 1024; ++k) { const double f = k * sr / 2048.0; num += f * buf[(size_t) k]; den += buf[(size_t) k]; }
+        if (den > 1e-6 && e > 1e-7)
+        {
+            cents.push_back (std::log2 (std::max (20.0, num / den)));
+            levels.push_back (10.0 * std::log10 (e / 2048.0));
+        }
+    }
+    auto sd = [] (const std::vector<double>& v)
+    {
+        if (v.size() < 2) return 0.0;
+        double m = 0; for (double x : v) m += x; m /= (double) v.size();
+        double q = 0; for (double x : v) q += (x - m) * (x - m);
+        return std::sqrt (q / (double) v.size());
+    };
+    s.centroidStd = (float) sd (cents);
+    s.levelStd = (float) sd (levels);
+    return s;
+}
+
+void writeWav (const juce::AudioBuffer<float>& b, double sr, const juce::File& f)
+{
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+    if (os == nullptr) return;
+    auto opts = juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (16);
+    if (auto w = wav.createWriterFor (os, opts))
+        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+}
+
+void writeSpectrogram (const juce::AudioBuffer<float>& b, double sr, const juce::File& f)
+{
+    const int N = b.getNumSamples();
+    const int hop = 512, W = std::max (1, (N - 2048) / hop), H = 220;
+    juce::Image img (juce::Image::RGB, W, H, true);
+    juce::dsp::FFT fft (11);
+    std::vector<float> buf (4096);
+    for (int x = 0; x < W; ++x)
+    {
+        const int start = x * hop;
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        for (int i = 0; i < 2048; ++i)
+        {
+            const float w = 0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / 2047.0f);
+            buf[(size_t) i] = 0.5f * (b.getSample (0, start + i) + b.getSample (1, start + i)) * w;
+        }
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        for (int y = 0; y < H; ++y)
+        {
+            const double fhz = 30.0 * std::pow (2.0, (double) (H - 1 - y) / (double) H * 9.3);
+            const int k = juce::jlimit (1, 1023, (int) (fhz * 2048.0 / sr));
+            const float db = gainToDb (buf[(size_t) k] / 200.0f);
+            const float t = clamp01 ((db + 90.0f) / 90.0f);
+            img.setPixelAt (x, y, juce::Colour::fromHSV (0.7f - 0.7f * t, 0.8f, t, 1.0f));
+        }
+    }
+    f.deleteFile();
+    juce::PNGImageFormat png;
+    if (auto os = f.createOutputStream())
+        png.writeImageToStream (img, *os);
+}
+
+juce::AudioBuffer<float> render (PlanetsProcessor& proc, const std::vector<Note>& notes, double seconds, double sr, float& cpu)
+{
+    const int total = (int) (seconds * sr);
+    juce::AudioBuffer<float> out (2, total);
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer midi;
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    for (int pos = 0; pos < total; pos += 512)
+    {
+        const int n = std::min (512, total - pos);
+        buf.setSize (2, n, false, false, true);
+        midi.clear();
+        for (auto& nt : notes)
+        {
+            const int on = (int) (nt.start * sr), off = (int) ((nt.start + nt.len) * sr);
+            if (on >= pos && on < pos + n) midi.addEvent (juce::MidiMessage::noteOn (1, nt.note, nt.vel), on - pos);
+            if (off >= pos && off < pos + n) midi.addEvent (juce::MidiMessage::noteOff (1, nt.note), off - pos);
+        }
+        proc.processBlock (buf, midi);
+        for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, buf, c, 0, n);
+    }
+    const auto t1 = juce::Time::getMillisecondCounterHiRes();
+    cpu = (float) ((t1 - t0) / 1000.0 / seconds);
+    return out;
+}
+}
+
+int main (int argc, char* argv[])
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    juce::StringArray args;
+    for (int i = 1; i < argc; ++i) args.add (argv[i]);
+    const juce::String cmd = args.isEmpty() ? "analyze" : args[0];
+    const double sr = 48000.0;
+
+    auto proc = std::make_unique<PlanetsProcessor>();
+    proc->setPlayConfigDetails (0, 2, sr, 512);
+    proc->prepareToPlay (sr, 512);
+    const auto& presets = PresetLibrary::factory();
+
+    if (cmd == "params")
+    {
+        const auto& reg = planets::ParamRegistry::get();
+        for (int i = 0; i < reg.size(); ++i)
+        {
+            const auto& d = reg.def (i);
+            std::printf ("%-22s %-7s %10.4g %10.4g def %-8.4g skew %.3g %s %s\n", d.id.toRawUTF8(),
+                         d.kind == planets::PKind::Float ? "float" : d.kind == planets::PKind::Choice ? "choice" : d.kind == planets::PKind::Bool ? "bool" : "int",
+                         d.minV, d.maxV, d.defV, d.skew, d.modulatable ? "M" : "-", d.choices.joinIntoString ("|").toRawUTF8());
+        }
+        return 0;
+    }
+
+    if (cmd == "list")
+    {
+        for (size_t i = 0; i < presets.size(); ++i)
+            std::printf ("%3d  %-28s %-10s planet %d\n", (int) i, presets[i].name.toRawUTF8(), presets[i].category.toRawUTF8(), presets[i].planet);
+        return 0;
+    }
+
+    if (cmd == "analyze" || cmd == "wav")
+    {
+        const juce::File outDir (args.size() > 1 ? args[1] : "render-out");
+        outDir.createDirectory();
+        const bool writeFiles = cmd == "wav";
+        const juce::String only = args.size() > 2 ? args[2] : juce::String();
+        std::printf ("%-4s %-28s %-8s %7s %7s %6s %6s %6s %5s %6s %s\n", "idx", "name", "cat", "peak", "rms", "cent", "lvl", "corr", "cpu", "dc", "flags");
+        float worstCpu = 0;
+        for (size_t i = 0; i < presets.size(); ++i)
+        {
+            const auto& p = presets[i];
+            if (only.isNotEmpty() && ! p.name.containsIgnoreCase (only) && juce::String ((int) i) != only) continue;
+            proc->applyPreset (p);
+            proc->reset();
+            proc->prepareToPlay (sr, 512);
+            const auto notes = phraseFor (p.category);
+            double heldEnd = 0;
+            for (auto& n : notes) heldEnd = std::max (heldEnd, n.start + n.len);
+            float cpu = 0;
+            const auto audio = render (*proc, notes, heldEnd + 2.5, sr, cpu);
+            const auto s = analyse (audio, sr, heldEnd);
+            worstCpu = std::max (worstCpu, cpu);
+            juce::String flags;
+            if (s.bad) flags << "NAN ";
+            if (s.peakDb > -0.3f) flags << "HOT ";
+            if (s.rmsDb < -30.0f) flags << "QUIET ";
+            if (std::abs (s.dc) > 0.01f) flags << "DC ";
+            if (s.centroidStd < 0.05f && s.levelStd < 0.8f) flags << "STATIC ";
+            std::printf ("%-4d %-28s %-8s %7.1f %7.1f %6.2f %6.2f %6.2f %5.3f %6.3f %s\n", (int) i, p.name.toRawUTF8(), p.category.toRawUTF8(),
+                         s.peakDb, s.rmsDb, s.centroidStd, s.levelStd, s.corr, cpu, s.dc, flags.toRawUTF8());
+            std::fflush (stdout);
+            if (writeFiles)
+            {
+                const auto base = juce::File::createLegalFileName (juce::String ((int) i).paddedLeft ('0', 3) + "_" + p.name);
+                writeWav (audio, sr, outDir.getChildFile (base + ".wav"));
+                writeSpectrogram (audio, sr, outDir.getChildFile (base + ".png"));
+            }
+        }
+        std::printf ("worst realtime factor: %.3f\n", worstCpu);
+        return 0;
+    }
+
+    if (cmd == "bench")
+    {
+        // dense worst case: 8-note chord on the heaviest preset settings
+        const int idx = args.size() > 1 ? args[1].getIntValue() : 0;
+        proc->applyPreset (presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, idx)]);
+        std::vector<Note> notes;
+        for (int k = 0; k < 8; ++k) notes.push_back ({ 0.0, 9.0, 48 + k * 3, 0.8f });
+        float cpu = 0;
+        render (*proc, notes, 10.0, sr, cpu);
+        std::printf ("8 voices: realtime factor %.4f (%.1f%% of one core)\n", cpu, cpu * 100.0f);
+        return 0;
+    }
+
+    if (cmd == "shot")
+    {
+        const juce::File outDir (args.size() > 1 ? args[1] : "shots");
+        outDir.createDirectory();
+        const int presetIdx = args.size() > 2 ? args[2].getIntValue() : 1;
+        const float shotScale = args.size() > 4 ? (float) args[4].getDoubleValue() : 1.0f;
+        proc->applyPreset (presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, presetIdx)]);
+        proc->currentFactoryIndex = juce::jlimit (0, (int) presets.size() - 1, presetIdx);
+        proc->uiScale = 1.0f;
+        proc->themeIndex.store (args.size() > 3 ? args[3].getIntValue() : 0);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());
+        // run some audio so the displays have content
+        std::vector<Note> notes { { 0.0, 3.0, 48, 0.8f }, { 0.0, 3.0, 55, 0.8f }, { 0.0, 3.0, 63, 0.8f } };
+        float cpu = 0;
+        render (*proc, notes, 1.5, sr, cpu);
+        auto* pe = dynamic_cast<PlanetsEditor*> (ed.get());
+        const int views = pe != nullptr ? pe->getNumScreenshotViews() : 1;
+        for (int v = 0; v < views; ++v)
+        {
+            if (pe != nullptr) pe->showScreenshotView (v);
+            if (pe != nullptr) pe->advanceForScreenshot();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, shotScale);
+            juce::PNGImageFormat png;
+            const auto f = outDir.getChildFile ("view" + juce::String (v) + ".png");
+            f.deleteFile();
+            if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
+            std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
+        }
+        return 0;
+    }
+
+    if (cmd == "planets")
+    {
+        // contact sheet of every world as rendered by the plugin, plus the per-frame cost
+        const juce::File outDir (args.size() > 1 ? args[1] : "shots");
+        outDir.createDirectory();
+        const int d = args.size() > 2 ? args[2].getIntValue() : 160;
+        const int cols = 8, cell = (int) std::ceil (d * 1.5);
+        const int rows = (planets::kNumPlanets + cols - 1) / cols;
+        juce::Image sheet (juce::Image::ARGB, cols * cell, rows * cell, true);
+        juce::Graphics g (sheet);
+        g.fillAll (juce::Colour (0xff04050a));
+        for (int i = 0; i < planets::kNumPlanets; ++i)
+        {
+            planets::PlanetRenderer r;
+            r.setup (i, d);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int f = 0; f < 20; ++f)
+            {
+                juce::Image tmp (juce::Image::ARGB, r.canvasSize(), r.canvasSize(), true);
+                juce::Graphics tg (tmp);
+                r.draw (tg, { r.canvasSize() * 0.5f, r.canvasSize() * 0.5f }, 3.0 + f * 0.04, 0.5f);
+            }
+            const auto ms = (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0;
+            r.draw (g, { (float) ((i % cols) * cell + cell / 2), (float) ((i / cols) * cell + cell / 2) }, 3.0, 0.3f);
+            std::printf ("%-12s %.2f ms/frame (canvas %d)\n", planets::planetInfo (i).id, ms, r.canvasSize());
+        }
+        juce::PNGImageFormat png;
+        const auto f = outDir.getChildFile ("planets.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) png.writeImageToStream (sheet, *os);
+        return 0;
+    }
+
+    std::printf ("usage: planets_render list | analyze [dir] [filter] | wav [dir] [filter] | bench [preset] | shot [dir] [preset]\n");
+    return 1;
+}

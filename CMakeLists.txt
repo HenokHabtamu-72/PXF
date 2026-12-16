@@ -1,128 +1,141 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(PXF
+project(Planets
     VERSION   1.0.0
     LANGUAGES C CXX
-    DESCRIPTION "PXF — a late-night subtractive synth and granulizer in one VST3 instrument")
+    DESCRIPTION "Planets - orbital wavetable / FM / additive / granular synthesizer")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The sources are UTF-8 (em dashes and the like live in comments). Tell MSVC, which
-# otherwise reads them in the system code page and emits C4819.
 if(MSVC)
-    add_compile_options(/utf-8)
+    add_compile_options(/utf-8 /bigobj)
+    # Static CRT: the plugin carries its own runtime, so it loads on any machine
+    # without the Visual C++ Redistributable installed.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-# Universal binaries on macOS so one build runs on Intel and Apple silicon.
-if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
-    set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "" FORCE)
-endif()
-
 # ---------------------------------------------------------------------------
-# JUCE
-#
-# By default this downloads JUCE for you on the first configure (~100 MB, once).
-# Already have a checkout? Point at it and skip the download:
-#     cmake -B build -DPXF_FETCH_JUCE=OFF -DPXF_JUCE_PATH=C:/SDKs/JUCE
+# JUCE: fetched automatically, or point PLANETS_JUCE_PATH at a local checkout.
 # ---------------------------------------------------------------------------
-option(PXF_FETCH_JUCE "Download JUCE automatically" ON)
-set(PXF_JUCE_PATH "" CACHE PATH "Path to an existing JUCE checkout")
-set(PXF_JUCE_TAG  "8.0.4" CACHE STRING "JUCE tag to fetch when PXF_FETCH_JUCE is ON")
+set(PLANETS_JUCE_PATH "" CACHE PATH "Path to an existing JUCE checkout")
+set(PLANETS_JUCE_TAG  "9.0.7" CACHE STRING "JUCE tag to fetch")
 
-if(PXF_JUCE_PATH)
-    message(STATUS "PXF: using JUCE from ${PXF_JUCE_PATH}")
-    add_subdirectory(${PXF_JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE)
-elseif(PXF_FETCH_JUCE)
-    message(STATUS "PXF: fetching JUCE ${PXF_JUCE_TAG}")
+if(PLANETS_JUCE_PATH)
+    add_subdirectory(${PLANETS_JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE)
+else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG        ${PXF_JUCE_TAG}
+        GIT_TAG        ${PLANETS_JUCE_TAG}
         GIT_SHALLOW    ON)
     FetchContent_MakeAvailable(JUCE)
-else()
-    message(FATAL_ERROR
-        "PXF: JUCE not found. Either leave PXF_FETCH_JUCE ON, or pass "
-        "-DPXF_JUCE_PATH=<path to a JUCE checkout>.")
 endif()
+
+# ---------------------------------------------------------------------------
+# Embedded resources: planet surfaces, height maps, cloud layers, fonts.
+# ---------------------------------------------------------------------------
+file(GLOB PLANETS_RESOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/Resources/planets/*.jpg
+    ${CMAKE_CURRENT_SOURCE_DIR}/Resources/planets/*.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/Resources/fonts/*.ttf)
+
+juce_add_binary_data(PlanetsData
+    HEADER_NAME BinaryData.h
+    NAMESPACE   BinaryData
+    SOURCES     ${PLANETS_RESOURCES})
+
+if(NOT MSVC)
+    set_target_properties(PlanetsData PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+file(GLOB_RECURSE PLANETS_ENGINE_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/engine/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/fx/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/presets/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/planets/*.cpp)
+
+file(GLOB_RECURSE PLANETS_UI_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/ui/*.cpp)
+
+set(PLANETS_COMMON_DEFS
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_USE_MP3AUDIOFORMAT=1
+    JUCE_USE_FLAC=1
+    JUCE_USE_OGGVORBIS=1
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_MODAL_LOOPS_PERMITTED=0
+    JUCE_USE_XINPUT=0)
 
 # ---------------------------------------------------------------------------
 # The plugin
 # ---------------------------------------------------------------------------
-juce_add_plugin(PXF
+set(PLANETS_FORMATS VST3 Standalone CACHE STRING "Plugin formats to build")
+
+juce_add_plugin(Planets
     COMPANY_NAME                "PXF Audio"
     COMPANY_WEBSITE             "https://github.com/HenokHabtamu-72/PXF"
-    BUNDLE_ID                   "com.pxfaudio.pxf"
+    BUNDLE_ID                   "com.pxfaudio.planets"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
     NEEDS_MIDI_OUTPUT           FALSE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    COPY_PLUGIN_AFTER_BUILD     FALSE   # copy manually — Program Files needs admin
+    COPY_PLUGIN_AFTER_BUILD     FALSE
     PLUGIN_MANUFACTURER_CODE    Pxfa
-    PLUGIN_CODE                 Pxf1
+    PLUGIN_CODE                 Plnt
     VST3_CATEGORIES             "Instrument" "Synth"
-    AU_MAIN_TYPE                kAudioUnitType_MusicDevice
-    FORMATS                     VST3 AU Standalone      # AU builds on macOS only
-    PRODUCT_NAME                "PXF")
+    FORMATS                     ${PLANETS_FORMATS}
+    PRODUCT_NAME                "Planets")
 
-target_sources(PXF PRIVATE
+target_sources(Planets PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/Parameters.cpp
-    Source/Presets.cpp
-    Source/SynthEngine.cpp
-    Source/GrainEngine.cpp
-    Source/FxChain.cpp
-    Source/PxfLookAndFeel.cpp
-    Source/UIComponents.cpp)
+    ${PLANETS_ENGINE_SOURCES}
+    ${PLANETS_UI_SOURCES})
 
-target_compile_definitions(PXF PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_USE_MP3AUDIOFORMAT=1          # lets GRAIN load .mp3 one-shots
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_STRICT_REFCOUNTEDPOINTER=1)
+target_include_directories(Planets PRIVATE Source)
+target_compile_definitions(Planets PUBLIC ${PLANETS_COMMON_DEFS})
 
-target_link_libraries(PXF
+target_link_libraries(Planets
     PRIVATE
+        PlanetsData
         juce::juce_audio_utils
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
 # ---------------------------------------------------------------------------
-# Headless engine tests (optional):  cmake -B build -DPXF_BUILD_TESTS=ON
+# Offline tools (render presets to WAV, render UI screenshots). Not shipped.
 # ---------------------------------------------------------------------------
-option(PXF_BUILD_TESTS "Build the headless engine tests" OFF)
+option(PLANETS_BUILD_TOOLS "Build offline render / screenshot tools" OFF)
 
-if(PXF_BUILD_TESTS)
-    enable_testing()
-
-    juce_add_console_app(pxf_tests PRODUCT_NAME "pxf_tests")
-
-    target_sources(pxf_tests PRIVATE
-        Tests/EngineTests.cpp
-        Source/SynthEngine.cpp
-        Source/GrainEngine.cpp)
-
-    target_compile_definitions(pxf_tests PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_STANDALONE_APPLICATION=1)
-
-    target_link_libraries(pxf_tests
+if(PLANETS_BUILD_TOOLS)
+    juce_add_console_app(planets_render PRODUCT_NAME "planets_render")
+    target_sources(planets_render PRIVATE
+        tools/RenderTool.cpp
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
+        ${PLANETS_ENGINE_SOURCES}
+        ${PLANETS_UI_SOURCES})
+    target_include_directories(planets_render PRIVATE Source)
+    target_compile_definitions(planets_render PRIVATE ${PLANETS_COMMON_DEFS}
+        JUCE_STANDALONE_APPLICATION=1 PLANETS_OFFLINE_TOOL=1)
+    target_link_libraries(planets_render
         PRIVATE
-            juce::juce_audio_formats
+            PlanetsData
+            juce::juce_audio_utils
+            juce::juce_dsp
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
-
-    add_test(NAME pxf_engine_tests COMMAND pxf_tests)
 endif()

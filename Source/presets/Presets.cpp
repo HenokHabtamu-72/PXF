@@ -1,0 +1,154 @@
+#include "Presets.h"
+
+namespace planets
+{
+const juce::StringArray& PresetLibrary::categories()
+{
+    static const juce::StringArray c { "Bass", "Lead", "Pad", "Pluck", "Keys", "Bell", "Arp", "Chord", "Texture",
+                                       "Drone", "Atmos", "Vocal", "Brass", "Strings", "FX", "Drum" };
+    return c;
+}
+
+juce::ValueTree Preset::toTree() const
+{
+    juce::ValueTree t ("PLANETSPRESET");
+    t.setProperty ("name", name, nullptr);
+    t.setProperty ("category", category, nullptr);
+    t.setProperty ("description", description, nullptr);
+    t.setProperty ("planet", planet, nullptr);
+    t.setProperty ("fxorder", fxOrder, nullptr);
+
+    juce::ValueTree params ("PARAMS");
+    for (auto& v : values)
+    {
+        juce::ValueTree p ("P");
+        p.setProperty ("id", v.first, nullptr);
+        p.setProperty ("v", v.second, nullptr);
+        params.appendChild (p, nullptr);
+    }
+    t.appendChild (params, nullptr);
+
+    juce::ValueTree mods ("MODS");
+    for (auto& m : this->mods)
+    {
+        juce::ValueTree s ("M");
+        s.setProperty ("src", m.src, nullptr);
+        s.setProperty ("dest", m.dest, nullptr);
+        s.setProperty ("amt", m.amount, nullptr);
+        s.setProperty ("bi", m.bipolar, nullptr);
+        s.setProperty ("aux", m.aux, nullptr);
+        s.setProperty ("curve", m.curve, nullptr);
+        mods.appendChild (s, nullptr);
+    }
+    t.appendChild (mods, nullptr);
+
+    juce::ValueTree lfos ("LFOS");
+    for (int i = 0; i < kNumLfos; ++i)
+    {
+        juce::ValueTree l ("LFO");
+        juce::String s;
+        for (auto& p : lfo[(size_t) i])
+            s << juce::String (p.x, 4) << "," << juce::String (p.y, 4) << "," << juce::String (p.curve, 3) << ";";
+        l.setProperty ("pts", s, nullptr);
+        lfos.appendChild (l, nullptr);
+    }
+    t.appendChild (lfos, nullptr);
+
+    juce::ValueTree macros ("MACROS");
+    for (int i = 0; i < kNumMacros; ++i)
+        macros.setProperty ("m" + juce::String (i + 1), macroNames[(size_t) i], nullptr);
+    t.appendChild (macros, nullptr);
+    return t;
+}
+
+Preset Preset::fromTree (const juce::ValueTree& t)
+{
+    Preset p;
+    p.factory = false;
+    p.name = t.getProperty ("name", "Untitled").toString();
+    p.category = t.getProperty ("category", "Pad").toString();
+    p.description = t.getProperty ("description").toString();
+    p.planet = juce::jlimit (0, 64, (int) t.getProperty ("planet", 0));
+    p.fxOrder = t.getProperty ("fxorder").toString();
+
+    for (auto v : t.getChildWithName ("PARAMS"))
+        p.values.emplace_back (v.getProperty ("id").toString(), (float) v.getProperty ("v", 0.0f));
+
+    for (auto m : t.getChildWithName ("MODS"))
+    {
+        PresetMod pm;
+        pm.src = (int) m.getProperty ("src", 0);
+        pm.dest = m.getProperty ("dest").toString();
+        pm.amount = (float) m.getProperty ("amt", 0.0f);
+        pm.bipolar = (bool) m.getProperty ("bi", false);
+        pm.aux = (int) m.getProperty ("aux", 0);
+        pm.curve = (float) m.getProperty ("curve", 0.0f);
+        p.mods.push_back (pm);
+    }
+
+    auto lfos = t.getChildWithName ("LFOS");
+    for (int i = 0; i < kNumLfos && i < lfos.getNumChildren(); ++i)
+    {
+        for (auto& tok : juce::StringArray::fromTokens (lfos.getChild (i).getProperty ("pts").toString(), ";", ""))
+        {
+            auto v = juce::StringArray::fromTokens (tok, ",", "");
+            if (v.size() >= 2)
+                p.lfo[(size_t) i].push_back ({ clamp01 (v[0].getFloatValue()), clamp01 (v[1].getFloatValue()),
+                                              v.size() > 2 ? clampf (v[2].getFloatValue(), -1.0f, 1.0f) : 0.0f });
+        }
+    }
+
+    auto macros = t.getChildWithName ("MACROS");
+    for (int i = 0; i < kNumMacros; ++i)
+        p.macroNames[(size_t) i] = macros.getProperty ("m" + juce::String (i + 1)).toString();
+    return p;
+}
+
+juce::File PresetLibrary::userFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Planets").getChildFile ("Presets");
+}
+
+std::vector<Preset> PresetLibrary::loadUserPresets()
+{
+    std::vector<Preset> out;
+    const auto dir = userFolder();
+    if (! dir.isDirectory()) return out;
+    for (const auto& entry : juce::RangedDirectoryIterator (dir, true, "*.planet", juce::File::findFiles))
+    {
+        if (auto xml = juce::XmlDocument::parse (entry.getFile()))
+        {
+            auto t = juce::ValueTree::fromXml (*xml);
+            if (t.hasType ("PLANETSPRESET"))
+            {
+                auto p = Preset::fromTree (t);
+                p.file = entry.getFile();
+                out.push_back (std::move (p));
+            }
+        }
+    }
+    std::sort (out.begin(), out.end(), [] (const Preset& a, const Preset& b) { return a.name.compareIgnoreCase (b.name) < 0; });
+    return out;
+}
+
+bool PresetLibrary::saveUserPreset (const Preset& p, juce::String& error)
+{
+    const auto dir = userFolder();
+    if (! dir.isDirectory() && ! dir.createDirectory())
+    {
+        error = "Could not create " + dir.getFullPathName();
+        return false;
+    }
+    auto safe = juce::File::createLegalFileName (p.name.trim());
+    if (safe.isEmpty()) safe = "Untitled";
+    const auto file = dir.getChildFile (safe + ".planet");
+    if (auto xml = p.toTree().createXml())
+    {
+        if (xml->writeTo (file))
+            return true;
+    }
+    error = "Could not write " + file.getFullPathName();
+    return false;
+}
+
+} // namespace planets

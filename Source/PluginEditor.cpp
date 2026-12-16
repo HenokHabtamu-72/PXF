@@ -1,628 +1,594 @@
-/*  PXF · PluginEditor.cpp
-    Copyright (c) 2026 Henok Habtamu.
-    Released under the GNU Affero General Public License v3.0 — see LICENSE.
-*/
-
 #include "PluginEditor.h"
+#include "ui/Pages.h"
+#include "ui/Cosmos.h"
+#include "planets/PlanetRenderer.h"
 
-namespace pxf
+namespace planets
 {
-    namespace
+namespace
+{
+constexpr int W = PlanetsEditor::kWidth, H = PlanetsEditor::kHeight;
+constexpr int kHeaderH = 56, kMacroH = 70, kStripH = 30, kKeysH = 96;
+constexpr int kContentY = kHeaderH;
+constexpr int kContentH = H - kHeaderH - kMacroH - kStripH - kKeysH;
+constexpr int kNumTabs = 6;
+const char* const kTabNames[kNumTabs] = { "OSC", "FILTER", "MOD", "MATRIX", "FX", "GLOBAL" };
+
+// --------------------------------------------------------------------------------------------
+/** Keyboard drawn in the instance's palette (kept in its own colour ids, so other instances don't leak in). */
+class Keys : public juce::MidiKeyboardComponent
+{
+public:
+    explicit Keys (juce::MidiKeyboardState& s) : MidiKeyboardComponent (s, horizontalKeyboard)
     {
-        constexpr int kWidth   = 920;
-        constexpr int kHeight  = 580;
-        constexpr int kHeaderH = 66;
-        constexpr int kFxH     = 142;
-        constexpr int kMargin  = 14;
-        constexpr int kGap     = 10;
+        setScrollButtonWidth (16);
+        setBlackNoteLengthProportion (0.62f);
+        setOctaveForMiddleC (5);
+        setKeyPressBaseOctave (5);
+        setAvailableRange (12, 120);
     }
 
-    //==============================================================================
-    PxfAudioProcessorEditor::PxfAudioProcessorEditor (PxfAudioProcessor& p)
-        : juce::AudioProcessorEditor (&p), pxfProcessor (p)
+    void style (const Theme& t)
     {
-        setLookAndFeel (&purpleLnf);
-
-        filmGrain = makeGrainImage();
-
-        // ---- header ----
-        addAndMakeVisible (synthTabButton);
-        addAndMakeVisible (grainTabButton);
-        addAndMakeVisible (prevPreset);
-        addAndMakeVisible (nextPreset);
-
-        synthTabButton.onClick = [this] { showTab (synthTab); };
-        grainTabButton.onClick = [this] { showTab (grainTab); };
-
-        prevPreset.onClick = [this] { pxfProcessor.stepPreset (-1); refreshPresetLabel(); };
-        nextPreset.onClick = [this] { pxfProcessor.stepPreset ( 1); refreshPresetLabel(); };
-
-        addAndMakeVisible (synthPanel);
-        addAndMakeVisible (grainPanel);
-        addAndMakeVisible (fxStrip);
-
-        grainPanel.setLookAndFeel (&blueLnf);
-
-        buildSynthPanel();
-        buildGrainPanel();
-        buildFxStrip();
-
-        showTab (pxfProcessor.getActiveTab());
-        refreshSample();
-        syncMonoLegato();
-
-        setSize (kWidth, kHeight);
-        setResizable (false, false);
-
-        startTimerHz (30);
+        setColour (whiteNoteColourId, juce::Colour (0xffe8eaf0).interpolatedWith (t.text, 0.35f));
+        setColour (blackNoteColourId, t.bg.brighter (0.06f));
+        setColour (keySeparatorLineColourId, t.outline);
+        setColour (mouseOverKeyOverlayColourId, t.accent.withAlpha (0.25f));
+        setColour (keyDownOverlayColourId, t.accent);
+        setColour (textLabelColourId, t.dim);
+        setColour (shadowColourId, juce::Colours::black.withAlpha (0.3f));
+        setColour (upDownButtonBackgroundColourId, t.panel);
+        setColour (upDownButtonArrowColourId, t.accent);
+        repaint();
     }
 
-    PxfAudioProcessorEditor::~PxfAudioProcessorEditor()
+    void drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> a, bool down, bool over, juce::Colour, juce::Colour) override
     {
-        stopTimer();
-        grainPanel.setLookAndFeel (nullptr);
-        setLookAndFeel (nullptr);
-    }
-
-    //==============================================================================
-    juce::Image PxfAudioProcessorEditor::makeGrainImage() const
-    {
-        constexpr int size = 128;
-
-        juce::Image image (juce::Image::ARGB, size, size, true);
-        juce::Random rng (0x9E3779B9);
-
-        juce::Image::BitmapData pixels (image, juce::Image::BitmapData::writeOnly);
-
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x)
-            {
-                const auto v = (juce::uint8) rng.nextInt (256);
-                pixels.setPixelColour (x, y, juce::Colour (v, v, v).withAlpha (0.035f));
-            }
-
-        return image;
-    }
-
-    void PxfAudioProcessorEditor::paint (juce::Graphics& g)
-    {
-        // ---- vertical navy gradient ----
-        g.setGradientFill (juce::ColourGradient::vertical (theme::bgTop, 0.0f,
-                                                           theme::bgBottom, (float) getHeight()));
-        g.fillAll();
-
-        // ---- neon bloom: purple top-left, blue bottom-right ----
+        auto r = a.reduced (0.6f, 0.0f);
+        juce::Path p;
+        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 3.0f, 3.0f, false, false, true, true);
+        auto base = findColour (whiteNoteColourId);
+        if (down) base = findColour (keyDownOverlayColourId).interpolatedWith (base, 0.25f);
+        juce::ColourGradient cg (base.darker (0.12f), r.getX(), r.getY(), base, r.getX(), r.getY() + r.getHeight() * 0.25f, false);
+        g.setGradientFill (cg);
+        g.fillPath (p);
+        if (over && ! down)
         {
-            juce::ColourGradient bloom (theme::purpleDeep.withAlpha (0.16f), 120.0f, 20.0f,
-                                        theme::purpleDeep.withAlpha (0.0f),  120.0f, 360.0f, true);
-            g.setGradientFill (bloom);
-            g.fillRect (getLocalBounds());
+            g.setColour (findColour (mouseOverKeyOverlayColourId));
+            g.fillPath (p);
         }
-
+        if (note % 12 == 0)
         {
-            juce::ColourGradient bloom (theme::blue.withAlpha (0.13f), (float) getWidth() - 90.0f, (float) getHeight() - 30.0f,
-                                        theme::blue.withAlpha (0.0f),  (float) getWidth() - 90.0f, (float) getHeight() - 380.0f, true);
-            g.setGradientFill (bloom);
-            g.fillRect (getLocalBounds());
+            g.setColour (down ? base.contrasting (0.6f) : findColour (textLabelColourId));
+            g.setFont (Fonts::ui (11.0f, true));
+            g.drawText (getWhiteNoteText (note), r.removeFromBottom (14.0f), juce::Justification::centred, false);
         }
-
-        // ---- film grain ----
-        g.setTiledImageFill (filmGrain, 0, 0, 1.0f);
-        g.fillRect (getLocalBounds());
-
-        paintHeader (g);
     }
 
-    void PxfAudioProcessorEditor::paintHeader (juce::Graphics& g)
+    void drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> a, bool down, bool over, juce::Colour) override
     {
-        auto header = getLocalBounds().removeFromTop (kHeaderH);
+        auto r = a.reduced (1.0f, 0.0f);
+        auto base = findColour (blackNoteColourId);
+        if (down) base = findColour (keyDownOverlayColourId);
+        else if (over) base = base.brighter (0.25f);
+        juce::Path p;
+        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 2.5f, 2.5f, false, false, true, true);
+        juce::ColourGradient cg (base.brighter (0.25f), r.getX(), r.getY(), base.darker (0.3f), r.getX(), r.getBottom(), false);
+        g.setGradientFill (cg);
+        g.fillPath (p);
+        g.setColour (juce::Colours::white.withAlpha (down ? 0.25f : 0.08f));
+        g.fillRect (r.reduced (r.getWidth() * 0.22f, 0.0f).removeFromBottom (r.getHeight() * 0.12f).translated (0.0f, -2.0f));
+    }
+};
 
-        // hairline under the header
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
-        g.fillRect (header.getX() + kMargin, header.getBottom() - 1, header.getWidth() - kMargin * 2, 1);
-
-        // ---- wordmark ----
-        auto mark = header.reduced (kMargin, 0).removeFromLeft (150);
-
-        const auto bloom = juce::Rectangle<float> (110.0f, 60.0f)
-                              .withCentre ({ (float) mark.getX() + 34.0f, (float) mark.getCentreY() });
-        theme::glowEllipse (g, bloom, theme::purple, 0.85f);
-
-        g.setColour (theme::purple.brighter (0.30f));
-        theme::drawTracked (g, "PXF", mark, 5.0f, juce::Justification::centredLeft, theme::font (26.0f, true));
-
-        // ---- preset browser ----
-        const auto& preset = presets[pxfProcessor.getPresetIndex()];
-
-        auto category = presetNameArea.withHeight (14).withY (presetNameArea.getY() + 8);
-        auto name     = presetNameArea.withTrimmedTop (20);
-
-        g.setColour (theme::textMuted);
-        theme::drawTracked (g, juce::String (preset.category), category, 2.2f,
-                            juce::Justification::centred, theme::font (9.0f, true));
-
-        g.setColour (theme::text);
-        theme::drawTracked (g, juce::String (preset.name), name, 0.6f,
-                            juce::Justification::centred, theme::font (15.0f));
+// --------------------------------------------------------------------------------------------
+/** The preset name in the header: click to open the browser. */
+class PresetButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit PresetButton (PlanetsProcessor& p) : proc (p)
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setTooltip ("Browse presets");
     }
 
-    //==============================================================================
-    void PxfAudioProcessorEditor::buildSynthPanel()
+    void paint (juce::Graphics& g) override
     {
-        synthPanel.addAndMakeVisible (oscCard);
-        synthPanel.addAndMakeVisible (filterCard);
-        synthPanel.addAndMakeVisible (ampCard);
-        synthPanel.addAndMakeVisible (voiceCard);
+        const auto& t = theme();
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (t.bg.brighter (isMouseOver() ? 0.09f : 0.04f));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (isMouseOver() ? t.accent : t.outline);
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        auto a = getLocalBounds().reduced (12, 5);
+        auto arrow = a.removeFromRight (14).toFloat();
+        juce::Path tri;
+        tri.addTriangle (arrow.getCentreX() - 4.0f, arrow.getCentreY() - 2.0f, arrow.getCentreX() + 4.0f, arrow.getCentreY() - 2.0f,
+                         arrow.getCentreX(), arrow.getCentreY() + 3.0f);
+        g.setColour (t.accent);
+        g.fillPath (tri);
+        g.setColour (t.text);
+        g.setFont (Fonts::ui (19.0f, true));
+        g.drawFittedText (proc.currentPresetName, a.removeFromTop (20), juce::Justification::centredLeft, 1, 0.8f);
+        g.setColour (t.dim);
+        g.setFont (Fonts::ui (12.5f, true));
+        juce::String sub = proc.currentPresetCategory.toUpperCase() + "   /   "
+                         + juce::String (planetInfo (proc.planetIndex.load()).name).toUpperCase();
+        if (proc.currentFactoryIndex >= 0)
+            sub += "   /   " + juce::String (proc.currentFactoryIndex + 1) + " OF " + juce::String ((int) PresetLibrary::factory().size());
+        g.drawText (sub, a, juce::Justification::centredLeft, false);
+    }
 
-        auto& state = pxfProcessor.apvts;
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.getPosition()) && onClick) onClick();
+    }
 
-        // ---- oscillators ----
-        osc1Box.addItemList (waveNames(), 1);
-        osc2Box.addItemList (waveNames(), 1);
-        synthPanel.addAndMakeVisible (osc1Box);
-        synthPanel.addAndMakeVisible (osc2Box);
+    std::function<void()> onClick;
 
-        osc1Attach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, pid::osc1Wave, osc1Box);
-        osc2Attach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, pid::osc2Wave, osc2Box);
+private:
+    PlanetsProcessor& proc;
+};
 
-        for (auto* label : { &osc1Label, &osc2Label })
+/** Three-line menu icon. */
+class MenuButton : public juce::Button
+{
+public:
+    MenuButton() : juce::Button ("menu") { setTooltip ("Menu: themes, window size, init"); }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto& t = theme();
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (t.panel.brighter (over ? 0.15f : 0.07f).darker (down ? 0.1f : 0.0f));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (t.outline);
+        g.drawRoundedRectangle (r, 5.0f, 1.0f);
+        g.setColour (over ? t.accent : t.text);
+        const float cx = r.getCentreX(), cy = r.getCentreY();
+        for (int i = -1; i <= 1; ++i)
+            g.fillRoundedRectangle (cx - 8.0f, cy + (float) i * 5.0f - 1.0f, 16.0f, 2.0f, 1.0f);
+    }
+};
+} // namespace
+
+// ============================================================================================
+class MainView : public juce::Component, public juce::DragAndDropContainer
+{
+public:
+    MainView (PlanetsProcessor& p, PlanetsLookAndFeel& l)
+        : proc (p), lnf (l), presetBtn (p), modStrip (p), pitchWheel (p, true), modWheel (p, false),
+          keys (p.keyboardState), meter (p)
+    {
+        // header
+        for (auto* b : { &synthBtn, &cosmosBtn })
         {
-            label->setFont (theme::font (9.5f, true));
-            label->setColour (juce::Label::textColourId, theme::textMuted);
-            label->setJustificationType (juce::Justification::centredRight);
-            synthPanel.addAndMakeVisible (*label);
+            addAndMakeVisible (b);
+            b->setConnectedEdges (b == &synthBtn ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
         }
-
-        osc1Label.setText ("OSC 1", juce::dontSendNotification);
-        osc2Label.setText ("OSC 2", juce::dontSendNotification);
-
-        mixKnob    = std::make_unique<KnobCell> (state, pid::oscMix,   "Mix",
-                                                 [] (double v) { return juce::String (juce::roundToInt ((1.0 - v) * 100.0)) + ":"
-                                                                      + juce::String (juce::roundToInt (v * 100.0)); });
-        detuneKnob = std::make_unique<KnobCell> (state, pid::detune,   "Detune",
-                                                 [] (double v) { return formatRaw (v, 1, " ct"); });
-        subKnob    = std::make_unique<KnobCell> (state, pid::subLevel, "Sub",
-                                                 [] (double v) { return formatPercent (v); });
-
-        for (auto* k : { mixKnob.get(), detuneKnob.get(), subKnob.get() })
-            synthPanel.addAndMakeVisible (*k);
-
-        // ---- filter ----
-        cutoffKnob = std::make_unique<KnobCell> (state, pid::cutoff, "Cutoff", [] (double v) { return formatHz (v); });
-        resoKnob   = std::make_unique<KnobCell> (state, pid::reso,   "Reso",   [] (double v) { return formatPercent (v); });
-
-        synthPanel.addAndMakeVisible (*cutoffKnob);
-        synthPanel.addAndMakeVisible (*resoKnob);
-
-        // ---- amp envelope ----
-        attackKnob  = std::make_unique<KnobCell> (state, pid::attack,  "Attack",  [] (double v) { return formatMs (v); });
-        decayKnob   = std::make_unique<KnobCell> (state, pid::decay,   "Decay",   [] (double v) { return formatMs (v); });
-        sustainKnob = std::make_unique<KnobCell> (state, pid::sustain, "Sustain", [] (double v) { return formatPercent (v); });
-        releaseKnob = std::make_unique<KnobCell> (state, pid::release, "Release", [] (double v) { return formatMs (v); });
-
-        for (auto* k : { attackKnob.get(), decayKnob.get(), sustainKnob.get(), releaseKnob.get() })
-            synthPanel.addAndMakeVisible (*k);
-
-        // ---- voice: glide + mono + legato ----
-        glideKnob = std::make_unique<KnobCell> (state, pid::glide, "Glide",
-                                                [] (double v) { return juce::String (juce::roundToInt (v)) + " ms"; });
-        synthPanel.addAndMakeVisible (*glideKnob);
-
-        synthPanel.addAndMakeVisible (monoButton);
-        synthPanel.addAndMakeVisible (legatoButton);
-
-        monoAttach   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, pid::mono,   monoButton);
-        legatoAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, pid::legato, legatoButton);
-
-        monoButton.onStateChange = [this] { syncMonoLegato(); };
-
-        monoButton  .setTooltip ("One voice, last-note priority. Overlapping notes slide over the Glide time.");
-        legatoButton.setTooltip ("Overlapping notes slide without retriggering the envelope.");
-        glideKnob->slider.setTooltip ("Time taken to slide between notes.");
-    }
-
-    void PxfAudioProcessorEditor::syncMonoLegato()
-    {
-        // Legato is a mono behaviour: it shapes the envelope when notes overlap.
-        legatoButton.setEnabled (monoButton.getToggleState());
-        legatoButton.repaint();
-    }
-
-    void PxfAudioProcessorEditor::buildGrainPanel()
-    {
-        grainPanel.addAndMakeVisible (sampleCard);
-        grainPanel.addAndMakeVisible (grainCard);
-
-        auto& state = pxfProcessor.apvts;
-
-        loadButton.setButtonText ("LOAD");
-        loadButton.setColour (juce::TextButton::buttonColourId,   theme::knobBody);
-        loadButton.setColour (juce::TextButton::buttonOnColourId, theme::blue);
-        loadButton.setColour (juce::TextButton::textColourOffId,  theme::text);
-        loadButton.onClick = [this] { chooseFile(); };
-        grainPanel.addAndMakeVisible (loadButton);
-
-        fileLabel.setFont (theme::font (11.0f));
-        fileLabel.setColour (juce::Label::textColourId, theme::textMuted);
-        fileLabel.setJustificationType (juce::Justification::centredLeft);
-        grainPanel.addAndMakeVisible (fileLabel);
-
-        waveform.onFileDropped = [this] (const juce::File& f) { loadFile (f); };
-
-        waveform.onPositionDragged = [this] (float x)
+        synthBtn.setTooltip ("Sound design");
+        cosmosBtn.setTooltip ("The worlds, their moons and their sounds");
+        synthBtn.onClick = [this] { setCosmos (false); };
+        cosmosBtn.onClick = [this] { setCosmos (true); };
+        for (int i = 0; i < kNumTabs; ++i)
         {
-            if (auto* param = pxfProcessor.apvts.getParameter (pid::grainPosition))
-                param->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, x));
+            auto* b = tabs.add (new juce::TextButton (kTabNames[i]));
+            b->onClick = [this, i] { setCosmos (false); setTab (i); };
+            addAndMakeVisible (b);
+        }
+        addAndMakeVisible (prevBtn);
+        addAndMakeVisible (nextBtn);
+        prevBtn.setTooltip ("Previous preset");
+        nextBtn.setTooltip ("Next preset");
+        prevBtn.onClick = [this] { step (-1); };
+        nextBtn.onClick = [this] { step (1); };
+        addAndMakeVisible (presetBtn);
+        presetBtn.onClick = [this] { openBrowser (! browser->isVisible()); };
+        addAndMakeVisible (menuBtn);
+        menuBtn.onClick = [this] { showMenu(); };
+
+        // pages
+        pages[0] = std::make_unique<OscPage> (proc);
+        pages[1] = std::make_unique<FilterPage> (proc);
+        pages[2] = std::make_unique<ModPage> (proc);
+        pages[3] = std::make_unique<MatrixPage> (proc);
+        pages[4] = std::make_unique<FxPage> (proc);
+        pages[5] = std::make_unique<GlobalPage> (proc);
+        for (auto& pg : pages) addChildComponent (*pg);
+
+        cosmos = std::make_unique<CosmosView> (proc);
+        cosmos->onPlanetChosen = [this] (int i) { proc.planetIndex.store (juce::jlimit (0, kNumPlanets - 1, i)); };
+        cosmos->onLoadFactoryPreset = [this] (int i) { loadFactory (i); };
+        cosmos->onThemeChosen = [this] (int i) { proc.themeIndex.store (juce::jlimit (0, numThemes() - 1, i)); };
+        addChildComponent (*cosmos);
+
+        // macros
+        for (int i = 0; i < kNumMacros; ++i)
+        {
+            macroKnobs[(size_t) i] = std::make_unique<Knob> (proc, "macro" + juce::String (i + 1));
+            macroKnobs[(size_t) i]->label = {};
+            addAndMakeVisible (*macroKnobs[(size_t) i]);
+            macroChips[(size_t) i] = std::make_unique<ModChip> (proc, msMacro1 + i);
+            addAndMakeVisible (*macroChips[(size_t) i]);
+            auto& lb = macroLabels[(size_t) i];
+            lb.setEditable (false, true, false);
+            lb.setFont (Fonts::ui (15.0f, true));
+            lb.setJustificationType (juce::Justification::centredLeft);
+            lb.setTooltip ("Double-click to rename");
+            lb.onTextChange = [this, i] { proc.setMacroName (i, macroLabels[(size_t) i].getText()); };
+            addAndMakeVisible (lb);
+        }
+        addAndMakeVisible (modStrip);
+        addAndMakeVisible (pitchWheel);
+        addAndMakeVisible (modWheel);
+        addAndMakeVisible (keys);
+        addAndMakeVisible (meter);
+        keys.setWantsKeyboardFocus (true);
+
+        browser = std::make_unique<PresetBrowser> (proc);
+        browser->onLoad = [this] (const Preset& pr, int idx)
+        {
+            if (idx >= 0) loadFactory (idx);
+            else { proc.applyPreset (pr); proc.currentFactoryIndex = -1; }
         };
+        browser->onClose = [this] { openBrowser (false); };
+        addChildComponent (*browser);
 
-        grainPanel.addAndMakeVisible (waveform);
-
-        sizeKnob     = std::make_unique<KnobCell> (state, pid::grainSize,     "Size",
-                                                   [] (double v) { return juce::String (juce::roundToInt (v)) + " ms"; });
-        densityKnob  = std::make_unique<KnobCell> (state, pid::grainDensity,  "Density",
-                                                   [] (double v) { return juce::String (juce::roundToInt (v)) + "/s"; });
-        positionKnob = std::make_unique<KnobCell> (state, pid::grainPosition, "Position",
-                                                   [] (double v) { return juce::String (juce::roundToInt (v)) + "%"; });
-        sprayKnob    = std::make_unique<KnobCell> (state, pid::grainSpray,    "Spray",
-                                                   [] (double v) { return juce::String (juce::roundToInt (v)) + "%"; });
-        pitchKnob    = std::make_unique<KnobCell> (state, pid::grainPitch,    "Pitch",
-                                                   [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; });
-        shapeKnob    = std::make_unique<KnobCell> (state, pid::grainShape,    "Shape",
-                                                   [] (double v) { return formatPercent (v); });
-
-        for (auto* k : { sizeKnob.get(), densityKnob.get(), positionKnob.get(),
-                         sprayKnob.get(), pitchKnob.get(), shapeKnob.get() })
-            grainPanel.addAndMakeVisible (*k);
-
-        pitchKnob->slider.setTooltip ("Grain transposition. C4 plays the sample at its original pitch.");
+        refreshMacroNames();
+        setTab (juce::jlimit (0, kNumTabs - 1, proc.lastTab));
+        setCosmos (proc.cosmosView);
+        t0 = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        setSize (W, H);
+        tick();
     }
 
-    void PxfAudioProcessorEditor::buildFxStrip()
+    ~MainView() override = default;
+
+    int themeId() const noexcept { return shownTheme; }
+
+    void paint (juce::Graphics& g) override
     {
-        fxStrip.addAndMakeVisible (reverbCard);
-        fxStrip.addAndMakeVisible (delayCard);
-        fxStrip.addAndMakeVisible (dustCard);
-        fxStrip.addAndMakeVisible (masterCard);
+        if (shownTheme >= 0) setCurrentTheme (shownTheme);
+        const auto& t = theme();
+        g.fillAll (t.bg);
 
-        auto& state = pxfProcessor.apvts;
+        // header
+        juce::ColourGradient hg (t.panel.brighter (0.05f), 0.0f, 0.0f, t.panel.darker (0.2f), 0.0f, (float) kHeaderH, false);
+        g.setGradientFill (hg);
+        g.fillRect (0, 0, W, kHeaderH);
+        juce::ColourGradient line (t.accent.withAlpha (0.0f), 0.0f, 0.0f, t.accent.withAlpha (0.0f), (float) W, 0.0f, false);
+        line.addColour (0.25, t.accent.withAlpha (0.8f));
+        line.addColour (0.6, t.accent2.withAlpha (0.5f));
+        g.setGradientFill (line);
+        g.fillRect (0, kHeaderH - 1, W, 1);
 
-        revSizeKnob = std::make_unique<KnobCell> (state, pid::revSize, "Size", [] (double v) { return formatPercent (v); });
-        revMixKnob  = std::make_unique<KnobCell> (state, pid::revMix,  "Mix",  [] (double v) { return formatPercent (v); });
+        mini.draw (g, miniR.getCentre().toFloat(), miniTime, 0.3f);
+        g.setColour (t.text);
+        g.setFont (Fonts::title (19.0f));
+        g.drawText ("PLANETS", 62, 9, 150, 24, juce::Justification::centredLeft, false);
+        g.setColour (t.accent);
+        g.setFont (Fonts::ui (11.5f, true));
+        g.drawText ("ORBITAL SYNTHESIZER", 63, 32, 150, 14, juce::Justification::centredLeft, false);
 
-        delayDivBox.addItemList (delayDivNames(), 1);
-        fxStrip.addAndMakeVisible (delayDivBox);
-        delayDivAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, pid::delayDiv, delayDivBox);
-        delayDivBox.setTooltip ("Delay time, synced to the host tempo.");
-
-        delayFbKnob  = std::make_unique<KnobCell> (state, pid::delayFb,   "Feedback", [] (double v) { return formatPercent (v); });
-        delayMixKnob = std::make_unique<KnobCell> (state, pid::delayMix,  "Mix",      [] (double v) { return formatPercent (v); });
-        dustKnob     = std::make_unique<KnobCell> (state, pid::dust,      "Dust",     [] (double v) { return formatPercent (v); });
-        volumeKnob   = std::make_unique<KnobCell> (state, pid::masterVol, "Volume",
-                                                   [] (double v) { return juce::String (v, 1) + " dB"; });
-
-        dustKnob->slider.setTooltip ("Saturation, tape wow, high-cut and vinyl noise, all on one knob.");
-
-        for (auto* k : { revSizeKnob.get(), revMixKnob.get(), delayFbKnob.get(),
-                         delayMixKnob.get(), dustKnob.get(), volumeKnob.get() })
-            fxStrip.addAndMakeVisible (*k);
+        // performance area
+        const int by = kContentY + kContentH;
+        juce::ColourGradient bg (t.panel.darker (0.05f), 0.0f, (float) by, t.bg, 0.0f, (float) H, false);
+        g.setGradientFill (bg);
+        g.fillRect (0, by, W, H - by);
+        g.setColour (t.outline);
+        g.fillRect (0, by, W, 1);
+        for (int i = 0; i < kNumMacros; ++i)
+        {
+            auto c = macroCells[(size_t) i].toFloat();
+            g.setColour (t.bg.withAlpha (0.55f));
+            g.fillRoundedRectangle (c, 7.0f);
+            g.setColour (t.outline.withAlpha (0.7f));
+            g.drawRoundedRectangle (c.reduced (0.5f), 7.0f, 1.0f);
+        }
+        g.setColour (t.dim);
+        g.setFont (Fonts::ui (12.0f, true));
+        g.drawFittedText ("DRAG ONTO\nANY KNOB", juce::Rectangle<int> (12, by + kMacroH, 100, kStripH), juce::Justification::centredLeft, 2, 0.8f);
     }
 
-    //==============================================================================
-    void PxfAudioProcessorEditor::resized()
+    void resized() override
     {
-        auto area = getLocalBounds();
+        miniR = { 12, 9, 38, 38 };
+        synthBtn.setBounds (214, 13, 82, 30);
+        cosmosBtn.setBounds (296, 13, 82, 30);
+        for (int i = 0; i < kNumTabs; ++i) tabs[i]->setBounds (398 + i * 74, 13, 70, 30);
+        prevBtn.setBounds (864, 13, 30, 30);
+        presetBtn.setBounds (898, 6, 282, 44);
+        nextBtn.setBounds (1184, 13, 30, 30);
+        menuBtn.setBounds (1224, 13, 44, 30);
 
-        // ---- header ----
-        auto header = area.removeFromTop (kHeaderH).reduced (kMargin, 0);
-        header.removeFromLeft (150);                       // wordmark
+        const juce::Rectangle<int> content (0, kContentY, W, kContentH);
+        for (auto& pg : pages) pg->setBounds (content);
+        cosmos->setBounds (content);
+        browser->setBounds (0, kContentY, W, kContentH + kMacroH + kStripH);
 
-        auto tabs = header.removeFromRight (150);
-        tabs = tabs.withSizeKeepingCentre (150, 26);
-        synthTabButton.setBounds (tabs.removeFromLeft (72));
-        tabs.removeFromLeft (6);
-        grainTabButton.setBounds (tabs);
-
-        auto browser = header.withSizeKeepingCentre (juce::jmin (330, header.getWidth()), 44);
-        prevPreset.setBounds (browser.removeFromLeft (26));
-        nextPreset.setBounds (browser.removeFromRight (26));
-        presetNameArea = browser;
-
-        // ---- fx strip at the bottom ----
-        auto fx = area.removeFromBottom (kFxH);
-        fxStrip.setBounds (fx);
-
-        // ---- tab content ----
-        synthPanel.setBounds (area);
-        grainPanel.setBounds (area);
-
-        // ================= SYNTH =================
+        int y = kContentY + kContentH;
+        const int cellW = (W - 16) / kNumMacros;
+        for (int i = 0; i < kNumMacros; ++i)
         {
-            auto content = synthPanel.getLocalBounds().reduced (kMargin, 10);
+            juce::Rectangle<int> cell (8 + i * cellW + 2, y + 6, cellW - 4, kMacroH - 10);
+            macroCells[(size_t) i] = cell;
+            auto c = cell.reduced (4, 1);
+            macroKnobs[(size_t) i]->setBounds (c.removeFromLeft (56).withTrimmedBottom (-2));
+            c.removeFromLeft (4);
+            macroLabels[(size_t) i].setBounds (c.removeFromTop (c.getHeight() / 2 + 2).withTrimmedTop (4));
+            macroChips[(size_t) i]->setBounds (c.removeFromLeft (46).reduced (0, 4).translated (2, -2));
+        }
+        y += kMacroH;
+        modStrip.setBounds (100, y + 2, W - 108, kStripH - 4);
+        y += kStripH;
+        auto kr = juce::Rectangle<int> (0, y, W, kKeysH).reduced (8, 6);
+        pitchWheel.setBounds (kr.removeFromLeft (30));
+        kr.removeFromLeft (6);
+        modWheel.setBounds (kr.removeFromLeft (30));
+        kr.removeFromLeft (10);
+        meter.setBounds (kr.removeFromRight (14));
+        kr.removeFromRight (8);
+        keys.setBounds (kr);
+        keys.setKeyWidth ((float) (kr.getWidth() - 32) / 36.0f);
+        keys.setLowestVisibleKey (36);
+    }
 
-            auto osc    = content.removeFromLeft (330); content.removeFromLeft (kGap);
-            auto filter = content.removeFromLeft (186); content.removeFromLeft (kGap);
-            auto amp    = content.removeFromLeft (204); content.removeFromLeft (kGap);
-            auto voice  = content;
-
-            oscCard   .setBounds (osc);
-            filterCard.setBounds (filter);
-            ampCard   .setBounds (amp);
-            voiceCard .setBounds (voice);
-
-            // oscillators: two wave selectors, then mix / detune / sub
-            {
-                auto inner = oscCard.getContentArea() + oscCard.getPosition();
-
-                auto row1 = inner.removeFromTop (28);
-                osc1Label.setBounds (row1.removeFromLeft (48));
-                row1.removeFromLeft (6);
-                osc1Box.setBounds (row1.reduced (0, 1));
-
-                inner.removeFromTop (6);
-
-                auto row2 = inner.removeFromTop (28);
-                osc2Label.setBounds (row2.removeFromLeft (48));
-                row2.removeFromLeft (6);
-                osc2Box.setBounds (row2.reduced (0, 1));
-
-                inner.removeFromTop (10);
-
-                const int cell = inner.getWidth() / 3;
-                mixKnob   ->setBounds (inner.removeFromLeft (cell));
-                detuneKnob->setBounds (inner.removeFromLeft (cell));
-                subKnob   ->setBounds (inner);
-            }
-
-            // filter
-            {
-                auto inner = filterCard.getContentArea() + filterCard.getPosition();
-                inner = inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (inner.getHeight(), 150));
-
-                const int cell = inner.getWidth() / 2;
-                cutoffKnob->setBounds (inner.removeFromLeft (cell));
-                resoKnob  ->setBounds (inner);
-            }
-
-            // amp envelope: 2 x 2
-            {
-                auto inner = ampCard.getContentArea() + ampCard.getPosition();
-
-                auto top    = inner.removeFromTop (inner.getHeight() / 2);
-                auto bottom = inner;
-
-                const int cell = top.getWidth() / 2;
-                attackKnob ->setBounds (top.removeFromLeft (cell));
-                decayKnob  ->setBounds (top);
-                sustainKnob->setBounds (bottom.removeFromLeft (cell));
-                releaseKnob->setBounds (bottom);
-            }
-
-            // voice: glide over the two chips
-            {
-                auto inner = voiceCard.getContentArea() + voiceCard.getPosition();
-
-                auto chips = inner.removeFromBottom (70);
-                glideKnob->setBounds (inner.reduced (4, 0));
-
-                monoButton  .setBounds (chips.removeFromTop (28));
-                chips.removeFromTop (8);
-                legatoButton.setBounds (chips.removeFromTop (28));
-            }
+    void tick()
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const int planet = proc.planetIndex.load();
+        const int themeIdx = proc.themeIndex.load();
+        const int resolved = resolveTheme (themeIdx, planet);
+        if (resolved != shownTheme) applyTheme (resolved);
+        setCurrentTheme (shownTheme);
+        if (themeIdx != seenThemeIndex) { seenThemeIndex = themeIdx; cosmos->themeChanged(); }
+        if (planet != seenPlanet)
+        {
+            seenPlanet = planet;
+            mini.setup (planet, 30);
+            cosmos->planetChanged();
+            presetBtn.repaint();
+        }
+        const int pv = proc.presetVersion.load();
+        if (pv != seenPresetVersion)
+        {
+            seenPresetVersion = pv;
+            for (auto& pg : pages) pg->stateChanged();
+            refreshMacroNames();
+            presetBtn.repaint();
+            cosmos->planetChanged();
+            if (browser->isVisible()) browser->repaint();
         }
 
-        // ================= GRAIN =================
+        if (! browser->isVisible())
         {
-            auto content = grainPanel.getLocalBounds().reduced (kMargin, 10);
-
-            auto sample = content.removeFromTop (196);
-            content.removeFromTop (kGap);
-            auto grains = content;
-
-            sampleCard.setBounds (sample);
-            grainCard .setBounds (grains);
-
-            {
-                auto inner = sampleCard.getContentArea() + sampleCard.getPosition();
-
-                auto row = inner.removeFromTop (28);
-                loadButton.setBounds (row.removeFromLeft (86).reduced (0, 1));
-                row.removeFromLeft (10);
-                fileLabel.setBounds (row);
-
-                inner.removeFromTop (8);
-                waveform.setBounds (inner);
-            }
-
-            {
-                auto inner = grainCard.getContentArea() + grainCard.getPosition();
-
-                const int cell = inner.getWidth() / 6;
-
-                sizeKnob    ->setBounds (inner.removeFromLeft (cell));
-                densityKnob ->setBounds (inner.removeFromLeft (cell));
-                positionKnob->setBounds (inner.removeFromLeft (cell));
-                sprayKnob   ->setBounds (inner.removeFromLeft (cell));
-                pitchKnob   ->setBounds (inner.removeFromLeft (cell));
-                shapeKnob   ->setBounds (inner);
-            }
+            if (cosmosMode) cosmos->refresh (now);
+            else pages[(size_t) tab]->refresh();
         }
-
-        // ================= MASTER FX =================
+        modStrip.refresh();
+        for (int i = 0; i < kNumMacros; ++i)
         {
-            auto content = fxStrip.getLocalBounds().reduced (kMargin, 8);
-            content.removeFromBottom (4);
+            macroKnobs[(size_t) i]->refreshMod();
+            macroChips[(size_t) i]->refresh();
+        }
+        pitchWheel.refresh();
+        modWheel.refresh();
+        meter.refresh();
+        miniTime = (now - t0) * 2.5;
+        repaint (miniR.expanded (12));
+    }
 
-            auto reverb = content.removeFromLeft (210); content.removeFromLeft (kGap);
-            auto delay  = content.removeFromLeft (306); content.removeFromLeft (kGap);
-            auto dust   = content.removeFromLeft (176); content.removeFromLeft (kGap);
-            auto master = content;
+    /** 0..5 synth tabs, 6 cosmos, 7 preset browser. */
+    void showView (int v)
+    {
+        openBrowser (false);
+        if (v < kNumTabs) { setCosmos (false); setTab (v); }
+        else if (v == kNumTabs) setCosmos (true);
+        else { setCosmos (true); openBrowser (true); }
+    }
 
-            reverbCard.setBounds (reverb);
-            delayCard .setBounds (delay);
-            dustCard  .setBounds (dust);
-            masterCard.setBounds (master);
+    std::function<void (float)> onScale;
 
-            {
-                auto inner = reverbCard.getContentArea() + reverbCard.getPosition();
-                const int cell = inner.getWidth() / 2;
-                revSizeKnob->setBounds (inner.removeFromLeft (cell));
-                revMixKnob ->setBounds (inner);
-            }
-
-            {
-                auto inner = delayCard.getContentArea() + delayCard.getPosition();
-
-                auto timeColumn = inner.removeFromLeft (92);
-                delayDivBox.setBounds (timeColumn.withSizeKeepingCentre (86, 26));
-
-                const int cell = inner.getWidth() / 2;
-                delayFbKnob ->setBounds (inner.removeFromLeft (cell));
-                delayMixKnob->setBounds (inner);
-            }
-
-            dustKnob  ->setBounds ((dustCard  .getContentArea() + dustCard  .getPosition()).reduced (10, 0));
-            volumeKnob->setBounds ((masterCard.getContentArea() + masterCard.getPosition()).reduced (10, 0));
+private:
+    void setTab (int i)
+    {
+        tab = i;
+        proc.lastTab = i;
+        for (int k = 0; k < kNumTabs; ++k)
+        {
+            tabs[k]->setToggleState (! cosmosMode && k == i, juce::dontSendNotification);
+            pages[(size_t) k]->setVisible (! cosmosMode && k == i);
         }
     }
 
-    //==============================================================================
-    void PxfAudioProcessorEditor::showTab (int tab)
+    void setCosmos (bool c)
     {
-        pxfProcessor.setActiveTab (tab);
-
-        synthPanel.setVisible (tab == synthTab);
-        grainPanel.setVisible (tab == grainTab);
-
-        synthTabButton.setToggleState (tab == synthTab, juce::dontSendNotification);
-        grainTabButton.setToggleState (tab == grainTab, juce::dontSendNotification);
-
-        synthTabButton.repaint();
-        grainTabButton.repaint();
+        cosmosMode = c;
+        proc.cosmosView = c;
+        synthBtn.setToggleState (! c, juce::dontSendNotification);
+        cosmosBtn.setToggleState (c, juce::dontSendNotification);
+        cosmos->setVisible (c);
+        setTab (tab);
     }
 
-    void PxfAudioProcessorEditor::showPresetMenu()
+    void openBrowser (bool open)
     {
-        juce::PopupMenu menu;
-        menu.setLookAndFeel (&purpleLnf);
-
-        juce::String currentCategory;
-
-        for (int i = 0; i < kNumPresets; ++i)
+        if (open)
         {
-            const auto& preset = presets[i];
-
-            if (juce::String (preset.category) != currentCategory)
-            {
-                currentCategory = preset.category;
-                menu.addSectionHeader (currentCategory);
-            }
-
-            menu.addItem (i + 1, preset.name, true, i == pxfProcessor.getPresetIndex());
+            browser->reload();
+            browser->setVisible (true);
+            browser->toFront (false);
         }
-
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
-                                                      .withTargetScreenArea (localAreaToGlobal (presetNameArea)),
-                            [this] (int result)
-                            {
-                                if (result > 0)
-                                {
-                                    pxfProcessor.loadPreset (result - 1);
-                                    refreshPresetLabel();
-                                }
-                            });
+        else
+            browser->setVisible (false);
     }
 
-    void PxfAudioProcessorEditor::refreshPresetLabel()
+    void applyTheme (int resolved)
     {
-        syncMonoLegato();
-        repaint (getLocalBounds().removeFromTop (kHeaderH));
+        shownTheme = resolved;
+        setCurrentTheme (resolved);
+        lnf.applyTheme();
+        keys.style (theme());
+        for (auto& lb : macroLabels) lb.setColour (juce::Label::textColourId, theme().text);
+        sendLookAndFeelChange();
+        repaint();
     }
 
-    void PxfAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
+    void loadFactory (int i)
     {
-        if (presetNameArea.contains (e.getPosition()))
-            showPresetMenu();
+        const auto& f = PresetLibrary::factory();
+        if (f.empty()) return;
+        const int n = (int) f.size();
+        i = ((i % n) + n) % n;
+        proc.applyPreset (f[(size_t) i]);
+        proc.currentFactoryIndex = i;
+        presetBtn.repaint();
     }
 
-    //==============================================================================
-    void PxfAudioProcessorEditor::chooseFile()
+    void step (int d)
     {
-        chooser = std::make_unique<juce::FileChooser> ("Load a one-shot",
-                                                       juce::File::getSpecialLocation (juce::File::userMusicDirectory),
-                                                       "*.wav;*.aiff;*.aif;*.mp3;*.flac;*.ogg");
+        if (proc.currentFactoryIndex < 0) loadFactory (d > 0 ? 0 : -1);
+        else loadFactory (proc.currentFactoryIndex + d);
+    }
 
-        const auto browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    void refreshMacroNames()
+    {
+        for (int i = 0; i < kNumMacros; ++i)
+            macroLabels[(size_t) i].setText (proc.getMacroName (i), juce::dontSendNotification);
+    }
 
-        chooser->launchAsync (browserFlags, [this] (const juce::FileChooser& fc)
+    void showMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("PLANETS 1.0.0");
+        m.addItem (1, "Init sound");
+        m.addItem (2, "Browse presets");
+        m.addItem (3, "Open user preset folder");
+        m.addSeparator();
+        juce::PopupMenu th;
+        for (int i = 0; i < numThemes(); ++i)
+            th.addItem (100 + i, themeAt (i).name, true, proc.themeIndex.load() == i);
+        m.addSubMenu ("Theme", th);
+        juce::PopupMenu sz;
+        static const float scales[] = { 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.15f, 1.3f, 1.5f, 1.75f, 2.0f };
+        for (int i = 0; i < (int) std::size (scales); ++i)
+            sz.addItem (200 + i, juce::String (juce::roundToInt (scales[i] * 100.0f)) + "%", true,
+                        std::abs (proc.uiScale - scales[i]) < 0.02f);
+        m.addSubMenu ("Window size", sz);
+        juce::Component::SafePointer<MainView> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuBtn), [safe] (int r)
         {
-            const auto file = fc.getResult();
-
-            if (file.existsAsFile())
-                loadFile (file);
+            if (safe == nullptr || r == 0) return;
+            auto& v = *safe;
+            if (r == 1) { v.proc.initSound(); v.presetBtn.repaint(); }
+            else if (r == 2) v.openBrowser (true);
+            else if (r == 3) { PresetLibrary::userFolder().createDirectory(); PresetLibrary::userFolder().startAsProcess(); }
+            else if (r >= 100 && r < 200) v.proc.themeIndex.store (r - 100);
+            else if (r >= 200 && r < 200 + (int) std::size (scales)) { if (v.onScale) v.onScale (scales[r - 200]); }
         });
     }
 
-    void PxfAudioProcessorEditor::loadFile (const juce::File& file)
+    PlanetsProcessor& proc;
+    PlanetsLookAndFeel& lnf;
+    juce::TooltipWindow tooltips { this, 700 };
+    juce::TextButton synthBtn { "SYNTH" }, cosmosBtn { "COSMOS" };
+    juce::OwnedArray<juce::TextButton> tabs;
+    std::array<std::unique_ptr<Page>, kNumTabs> pages;
+    std::unique_ptr<CosmosView> cosmos;
+    std::unique_ptr<PresetBrowser> browser;
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" };
+    MenuButton menuBtn;
+    PresetButton presetBtn;
+    std::array<std::unique_ptr<Knob>, kNumMacros> macroKnobs;
+    std::array<std::unique_ptr<ModChip>, kNumMacros> macroChips;
+    std::array<juce::Label, kNumMacros> macroLabels;
+    std::array<juce::Rectangle<int>, kNumMacros> macroCells;
+    ModStrip modStrip;
+    Wheel pitchWheel, modWheel;
+    Keys keys;
+    OutMeter meter;
+    PlanetRenderer mini;
+    juce::Rectangle<int> miniR;
+    int tab = 0, shownTheme = -1, seenPresetVersion = -1, seenPlanet = -1, seenThemeIndex = -1;
+    bool cosmosMode = false;
+    double t0 = 0.0, miniTime = 0.0;
+};
+} // namespace planets
+
+// ============================================================================================
+PlanetsEditor::PlanetsEditor (PlanetsProcessor& p)
+    : AudioProcessorEditor (p), proc (p)
+{
+    setLookAndFeel (&lnf);
+    view = std::make_unique<planets::MainView> (p, lnf);
+    view->onScale = [this] (float s) { setScale (s); };
+    addAndMakeVisible (*view);
+
+    float s = proc.uiScale;
+    if (s <= 0.0f)
     {
-        juce::String error;
-
-        if (! pxfProcessor.loadSample (file, error))
+        s = 1.0f;
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
-            waveform.setPlaceholder (error.toUpperCase());
-            return;
+            const auto area = d->userArea;
+            s = juce::jmin (1.0f, (float) (area.getHeight() - 140) / (float) kHeight, (float) (area.getWidth() - 60) / (float) kWidth);
+            s = juce::jmax (0.6f, s);
         }
-
-        refreshSample();
     }
+    setResizable (true, true);
+    setResizeLimits (juce::roundToInt (kWidth * 0.5f), juce::roundToInt (kHeight * 0.5f), kWidth * 2, kHeight * 2);
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) kWidth / (double) kHeight);
+    setScale (s);
+    startTimerHz (30);
+}
 
-    void PxfAudioProcessorEditor::refreshSample()
+PlanetsEditor::~PlanetsEditor()
+{
+    stopTimer();
+    view.reset();
+    setLookAndFeel (nullptr);
+}
+
+void PlanetsEditor::setScale (float s)
+{
+    s = juce::jlimit (0.5f, 2.0f, s);
+    setSize (juce::roundToInt ((float) kWidth * s), juce::roundToInt ((float) kHeight * s));
+}
+
+void PlanetsEditor::paint (juce::Graphics& g)
+{
+    if (view != nullptr && view->themeId() >= 0) planets::setCurrentTheme (view->themeId());
+    g.fillAll (planets::theme().bg);
+}
+
+void PlanetsEditor::resized()
+{
+    if (view == nullptr) return;
+    const float s = (float) getWidth() / (float) kWidth;
+    view->setTransform (juce::AffineTransform::scale (s));
+    view->setBounds (0, 0, kWidth, kHeight);
+    proc.uiScale = s;
+}
+
+void PlanetsEditor::timerCallback()
+{
+    if (view != nullptr) view->tick();
+}
+
+int PlanetsEditor::getNumScreenshotViews() const { return 8; }
+
+void PlanetsEditor::showScreenshotView (int v)
+{
+    if (view != nullptr) view->showView (v);
+}
+
+void PlanetsEditor::advanceForScreenshot()
+{
+    if (view == nullptr) return;
+    for (int i = 0; i < 45; ++i)
     {
-        lastSampleVersion = pxfProcessor.grain.getVersion();
-
-        if (pxfProcessor.grain.hasSample())
-        {
-            std::vector<float> mins, maxs;
-            pxfProcessor.grain.getPeaks (mins, maxs);
-            waveform.setPeaks (std::move (mins), std::move (maxs));
-
-            fileLabel.setText (pxfProcessor.grain.getFileName(), juce::dontSendNotification);
-        }
-        else
-        {
-            waveform.setPeaks ({}, {});
-            waveform.setPlaceholder ("DROP AN AUDIO FILE");
-            fileLabel.setText ("No sample loaded", juce::dontSendNotification);
-        }
-    }
-
-    //==============================================================================
-    void PxfAudioProcessorEditor::timerCallback()
-    {
-        // Header follows the host: presets can change from automation too.
-        if (shownPresetIndex != pxfProcessor.getPresetIndex())
-        {
-            shownPresetIndex = pxfProcessor.getPresetIndex();
-            repaint (getLocalBounds().removeFromTop (kHeaderH));
-        }
-
-        if (monoButton.getToggleState() != legatoButton.isEnabled())
-            syncMonoLegato();
-
-        if (pxfProcessor.getActiveTab() != (synthPanel.isVisible() ? synthTab : grainTab))
-            showTab (pxfProcessor.getActiveTab());
-
-        if (! grainPanel.isVisible())
-            return;
-
-        if (lastSampleVersion != pxfProcessor.grain.getVersion())
-            refreshSample();
-
-        if (auto* param = pxfProcessor.apvts.getRawParameterValue (pid::grainPosition))
-            waveform.setPosition (param->load() * 0.01f);
-
-        float positions[GrainEngine::kVizSlots];
-        const int count = pxfProcessor.grain.getVizPositions (positions, GrainEngine::kVizSlots);
-
-        waveform.setGrainDots (std::vector<float> (positions, positions + count));
+        view->tick();
+        juce::Thread::sleep (2);
     }
 }

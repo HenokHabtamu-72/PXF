@@ -1,269 +1,256 @@
-/*  PXF · PluginProcessor.cpp
-    Copyright (c) 2026 Henok Habtamu.
-    Released under the GNU Affero General Public License v3.0 — see LICENSE.
-*/
-
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-namespace pxf
+using namespace planets;
+
+PlanetsProcessor::PlanetsProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PLANETS", ParamRegistry::get().createLayout())
 {
-    PxfAudioProcessor::PxfAudioProcessor()
-        : juce::AudioProcessor (BusesProperties()
-              .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-          apvts (*this, nullptr, "PXF", createParameterLayout())
+    engine.bindParameters (apvts);
+    for (int i = 0; i < kNumMacros; ++i) macroNames[(size_t) i] = "Macro " + juce::String (i + 1);
+
+    const auto& f = PresetLibrary::factory();
+    if (! f.empty())
     {
-        formatManager.registerBasicFormats();
-
-       #if JUCE_USE_MP3AUDIOFORMAT
-        formatManager.registerFormat (new juce::MP3AudioFormat(), false);
-       #endif
-
-        // A fresh instance opens on preset 0 ("Midnight Sub"), exactly as the
-        // header says. Hosts restoring a session overwrite this via setState.
-        loadPreset (0);
-    }
-
-    std::atomic<float>* PxfAudioProcessor::raw (const char* id) const
-    {
-        return apvts.getRawParameterValue (id);
-    }
-
-    //==============================================================================
-    void PxfAudioProcessor::prepareToPlay (double sampleRate, int)
-    {
-        synth.prepare (sampleRate);
-        grain.prepare (sampleRate);
-        fx.prepare (sampleRate);
-
-        setLatencySamples (fx.getLatencySamples());
-
-        lastTab = activeTab.load();
-    }
-
-    bool PxfAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
-    {
-        return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
-    }
-
-    //==============================================================================
-    void PxfAudioProcessor::pullParameters()
-    {
-        SynthParams sp;
-        sp.osc1         = waveFromIndex ((int) raw (pid::osc1Wave)->load());
-        sp.osc2         = waveFromIndex ((int) raw (pid::osc2Wave)->load());
-        sp.oscMix       = juce::jlimit (0.0f, 1.0f, raw (pid::oscMix)->load());
-        sp.detuneCents  = raw (pid::detune)->load();
-        sp.subLevel     = raw (pid::subLevel)->load();
-        sp.cutoffHz     = raw (pid::cutoff)->load();
-        sp.resoQ        = resoToQ (raw (pid::reso)->load());
-        sp.attack       = raw (pid::attack)->load();
-        sp.decay        = raw (pid::decay)->load();
-        sp.sustain      = raw (pid::sustain)->load();
-        sp.release      = raw (pid::release)->load();
-        sp.glideSeconds = raw (pid::glide)->load() * 0.001f;
-        sp.mono         = raw (pid::mono)->load()   > 0.5f;
-        sp.legato       = raw (pid::legato)->load() > 0.5f;
-        synth.setParams (sp);
-
-        GrainParams gp;
-        gp.sizeMs     = raw (pid::grainSize)->load();
-        gp.density    = raw (pid::grainDensity)->load();
-        gp.position   = raw (pid::grainPosition)->load();
-        gp.spray      = raw (pid::grainSpray)->load();
-        gp.pitchSemis = raw (pid::grainPitch)->load();
-        gp.shape      = raw (pid::grainShape)->load();
-        grain.setParams (gp);
-
-        FxParams fp;
-        fp.revSize  = raw (pid::revSize)->load();
-        fp.revMix   = raw (pid::revMix)->load();
-        fp.delayDiv = (int) raw (pid::delayDiv)->load();
-        fp.delayFb  = raw (pid::delayFb)->load();
-        fp.delayMix = raw (pid::delayMix)->load();
-        fp.dust     = raw (pid::dust)->load();
-        fp.volumeDb = raw (pid::masterVol)->load();
-        fx.setParams (fp);
-    }
-
-    void PxfAudioProcessor::renderEngine (juce::AudioBuffer<float>& buffer, int start, int num, int tab)
-    {
-        if (num <= 0)
-            return;
-
-        if (tab == synthTab)
-            synth.render (buffer, start, num);
-        else
-            grain.render (buffer, start, num);
-    }
-
-    void PxfAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
-    {
-        juce::ScopedNoDenormals noDenormals;
-
-        const int numSamples = buffer.getNumSamples();
-        buffer.clear();
-
-        pullParameters();
-
-        // Only the active tab's engine is audible; the other one lets go of its notes.
-        const int tab = activeTab.load();
-
-        if (tab != lastTab)
-        {
-            synth.allNotesOff();
-            grain.allNotesOff();
-            lastTab = tab;
-        }
-
-        double bpm = 120.0;
-
-        if (auto* head = getPlayHead())
-            if (auto position = head->getPosition())
-                if (auto hostBpm = position->getBpm())
-                    bpm = *hostBpm;
-
-        // ---- sample-accurate MIDI ----
-        int cursor = 0;
-
-        for (const auto metadata : midi)
-        {
-            const int timestamp = juce::jlimit (0, numSamples, metadata.samplePosition);
-
-            if (timestamp > cursor)
-            {
-                renderEngine (buffer, cursor, timestamp - cursor, tab);
-                cursor = timestamp;
-            }
-
-            const auto message = metadata.getMessage();
-
-            if (message.isNoteOn())
-            {
-                if (tab == synthTab) synth.noteOn (message.getNoteNumber(), message.getFloatVelocity());
-                else                 grain.noteOn (message.getNoteNumber(), message.getFloatVelocity());
-            }
-            else if (message.isNoteOff())
-            {
-                if (tab == synthTab) synth.noteOff (message.getNoteNumber());
-                else                 grain.noteOff (message.getNoteNumber());
-            }
-            else if (message.isAllNotesOff() || message.isAllSoundOff())
-            {
-                synth.allNotesOff();
-                grain.allNotesOff();
-            }
-        }
-
-        renderEngine (buffer, cursor, numSamples - cursor, tab);
-
-        const bool engineActive = (tab == synthTab) ? synth.isActive() : grain.isActive();
-
-        fx.process (buffer, bpm, engineActive);
-    }
-
-    //==============================================================================
-    void PxfAudioProcessor::setActiveTab (int tab)
-    {
-        activeTab.store (juce::jlimit (0, 1, tab));
-    }
-
-    void PxfAudioProcessor::loadPreset (int index)
-    {
-        index = juce::jlimit (0, kNumPresets - 1, index);
-        const auto& p = presets[index];
-
-        auto set = [this] (const char* id, float value)
-        {
-            if (auto* param = apvts.getParameter (id))
-                param->setValueNotifyingHost (param->convertTo0to1 (value));
-        };
-
-        set (pid::osc1Wave, (float) p.osc1);
-        set (pid::osc2Wave, (float) p.osc2);
-        set (pid::oscMix,   p.oscMix);
-        set (pid::detune,   p.detune);
-        set (pid::subLevel, p.sub);
-        set (pid::cutoff,   p.cutoff);
-        set (pid::reso,     p.reso);
-        set (pid::attack,   p.attack);
-        set (pid::decay,    p.decay);
-        set (pid::sustain,  p.sustain);
-        set (pid::release,  p.release);
-        set (pid::glide,    p.glideMs);
-        set (pid::mono,     p.mono   ? 1.0f : 0.0f);
-        set (pid::legato,   p.legato ? 1.0f : 0.0f);
-
-        set (pid::revSize,   p.revSize);
-        set (pid::revMix,    p.revMix);
-        set (pid::delayDiv,  (float) p.delayDiv);
-        set (pid::delayFb,   p.delayFb);
-        set (pid::delayMix,  p.delayMix);
-        set (pid::dust,      p.dust);
-        set (pid::masterVol, p.volumeDb);
-
-        presetIndex.store (index);
-    }
-
-    void PxfAudioProcessor::stepPreset (int delta)
-    {
-        const int next = (presetIndex.load() + delta + kNumPresets) % kNumPresets;
-        loadPreset (next);
-    }
-
-    bool PxfAudioProcessor::loadSample (const juce::File& file, juce::String& errorOut)
-    {
-        return grain.loadFile (file, formatManager, errorOut);
-    }
-
-    //==============================================================================
-    void PxfAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
-    {
-        auto state = apvts.copyState();
-
-        state.setProperty ("presetIndex", presetIndex.load(), nullptr);
-        state.setProperty ("activeTab",   activeTab.load(),   nullptr);
-        state.setProperty ("samplePath",  grain.getFile().getFullPathName(), nullptr);
-
-        if (auto xml = state.createXml())
-            copyXmlToBinary (*xml, destData);
-    }
-
-    void PxfAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
-    {
-        auto xml = getXmlFromBinary (data, sizeInBytes);
-
-        if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
-            return;
-
-        const auto tree = juce::ValueTree::fromXml (*xml);
-        apvts.replaceState (tree);
-
-        presetIndex.store (juce::jlimit (0, kNumPresets - 1, (int) tree.getProperty ("presetIndex", 0)));
-        activeTab  .store (juce::jlimit (0, 1,               (int) tree.getProperty ("activeTab",   0)));
-
-        const juce::String path = tree.getProperty ("samplePath", juce::String());
-
-        if (path.isNotEmpty())
-        {
-            const juce::File file (path);
-
-            if (file.existsAsFile())
-            {
-                juce::String error;
-                grain.loadFile (file, formatManager, error);
-            }
-        }
-    }
-
-    juce::AudioProcessorEditor* PxfAudioProcessor::createEditor()
-    {
-        return new PxfAudioProcessorEditor (*this);
+        applyPreset (f.front());
+        currentFactoryIndex = 0;
     }
 }
 
-//==============================================================================
+PlanetsProcessor::~PlanetsProcessor() = default;
+
+bool PlanetsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+void PlanetsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    engine.prepare (sampleRate, samplesPerBlock);
+    keyboardState.reset();
+}
+
+void PlanetsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    if (const int b = uiBend.exchange (-1); b >= 0)
+        midi.addEvent (juce::MidiMessage::pitchWheel (1, b), 0);
+    if (const int w = uiModWheel.exchange (-1); w >= 0)
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, w), 0);
+    keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
+
+    HostInfo h;
+    if (auto* ph = getPlayHead())
+    {
+        if (auto pos = ph->getPosition())
+        {
+            if (auto bpm = pos->getBpm()) h.bpm = *bpm;
+            if (auto ppq = pos->getPpqPosition()) h.ppq = *ppq;
+            h.playing = pos->getIsPlaying();
+        }
+    }
+    if (h.bpm < 1.0) h.bpm = 120.0;
+    if (! h.playing)
+    {
+        h.ppq = internalPpq;
+        internalPpq += (double) buffer.getNumSamples() / std::max (1.0, getSampleRate()) * h.bpm / 60.0;
+    }
+    else
+        internalPpq = h.ppq;
+
+    engine.process (buffer, midi, h);
+}
+
+juce::AudioProcessorEditor* PlanetsProcessor::createEditor()
+{
+    return new PlanetsEditor (*this);
+}
+
+// ------------------------------------------------------------------------------------------
+juce::String PlanetsProcessor::getMacroName (int i) const
+{
+    const juce::ScopedLock sl (nameLock);
+    return macroNames[(size_t) juce::jlimit (0, kNumMacros - 1, i)];
+}
+
+void PlanetsProcessor::setMacroName (int i, const juce::String& n)
+{
+    const juce::ScopedLock sl (nameLock);
+    macroNames[(size_t) juce::jlimit (0, kNumMacros - 1, i)] = n;
+}
+
+juce::ValueTree PlanetsProcessor::extraState() const
+{
+    juce::ValueTree x ("EXTRA");
+    x.appendChild (engine.matrix.toTree(), nullptr);
+    x.appendChild (engine.lfoShapes.toTree(), nullptr);
+    juce::ValueTree m ("MACRONAMES");
+    for (int i = 0; i < kNumMacros; ++i) m.setProperty ("m" + juce::String (i + 1), getMacroName (i), nullptr);
+    x.appendChild (m, nullptr);
+    x.setProperty ("fxorder", engine.fx.orderToString(), nullptr);
+    x.setProperty ("preset", currentPresetName, nullptr);
+    x.setProperty ("category", currentPresetCategory, nullptr);
+    x.setProperty ("factoryIndex", currentFactoryIndex, nullptr);
+    x.setProperty ("planet", planetIndex.load(), nullptr);
+    x.setProperty ("theme", themeIndex.load(), nullptr);
+    x.setProperty ("scale", uiScale, nullptr);
+    x.setProperty ("tab", lastTab, nullptr);
+    x.setProperty ("cosmos", cosmosView, nullptr);
+    for (int o = 0; o < kNumOsc; ++o)
+        x.setProperty ("sample" + juce::String (o), engine.getUserSamplePath (o), nullptr);
+    return x;
+}
+
+void PlanetsProcessor::loadExtraState (const juce::ValueTree& x)
+{
+    if (! x.isValid()) return;
+    engine.matrix.fromTree (x.getChildWithName ("MATRIX"));
+    engine.lfoShapes.fromTree (x.getChildWithName ("LFOS"));
+    auto m = x.getChildWithName ("MACRONAMES");
+    for (int i = 0; i < kNumMacros; ++i)
+        setMacroName (i, m.getProperty ("m" + juce::String (i + 1), "Macro " + juce::String (i + 1)).toString());
+    engine.fx.orderFromString (x.getProperty ("fxorder").toString());
+    currentPresetName = x.getProperty ("preset", "Init").toString();
+    currentPresetCategory = x.getProperty ("category", "Pad").toString();
+    currentFactoryIndex = (int) x.getProperty ("factoryIndex", -1);
+    planetIndex.store ((int) x.getProperty ("planet", 2));
+    themeIndex.store ((int) x.getProperty ("theme", 0));
+    uiScale = (float) x.getProperty ("scale", 0.0f);
+    lastTab = (int) x.getProperty ("tab", 0);
+    cosmosView = (bool) x.getProperty ("cosmos", true);
+    for (int o = 0; o < kNumOsc; ++o)
+    {
+        const juce::String path = x.getProperty ("sample" + juce::String (o)).toString();
+        if (path.isNotEmpty())
+        {
+            juce::String err;
+            if (auto s = GrainSourceBank::loadFile (juce::File (path), err))
+                engine.setUserSample (o, std::move (s), path);
+        }
+    }
+}
+
+void PlanetsProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    auto old = state.getChildWithName ("EXTRA");
+    if (old.isValid()) state.removeChild (old, nullptr);
+    state.appendChild (extraState(), nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void PlanetsProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr) return;
+    auto tree = juce::ValueTree::fromXml (*xml);
+    if (! tree.hasType (apvts.state.getType())) return;
+    auto extra = tree.getChildWithName ("EXTRA").createCopy();
+    auto params = tree.createCopy();
+    auto ex = params.getChildWithName ("EXTRA");
+    if (ex.isValid()) params.removeChild (ex, nullptr);
+    apvts.replaceState (params);
+    loadExtraState (extra);
+    engine.ensureResources();
+    presetVersion.fetch_add (1);
+}
+
+// ------------------------------------------------------------------------------------------
+void PlanetsProcessor::applyPreset (const Preset& p)
+{
+    const auto& reg = ParamRegistry::get();
+    std::vector<float> target ((size_t) reg.size());
+    for (int i = 0; i < reg.size(); ++i) target[(size_t) i] = reg.def (i).defV;
+    for (auto& v : p.values)
+    {
+        const int idx = reg.find (v.first);
+        if (idx >= 0) target[(size_t) idx] = v.second;
+    }
+
+    for (int i = 0; i < reg.size(); ++i)
+    {
+        if (auto* prm = apvts.getParameter (reg.def (i).id))
+        {
+            const float norm = prm->convertTo0to1 (target[(size_t) i]);
+            if (std::abs (prm->getValue() - norm) > 1.0e-6f)
+                prm->setValueNotifyingHost (norm);
+        }
+    }
+
+    engine.matrix.clear();
+    int slot = 0;
+    for (auto& m : p.mods)
+    {
+        const int d = reg.find (m.dest);
+        if (d < 0 || ! reg.def (d).modulatable || slot >= kNumSlots) continue;
+        ModSlot s;
+        s.src = m.src; s.dest = d; s.amount = m.amount; s.bipolar = m.bipolar; s.aux = m.aux; s.curve = m.curve;
+        engine.matrix.set (slot++, s);
+    }
+
+    for (int l = 0; l < kNumLfos; ++l)
+        engine.lfoShapes.setPoints (l, p.lfo[(size_t) l].empty() ? LfoShapes::library (0) : p.lfo[(size_t) l]);
+
+    for (int i = 0; i < kNumMacros; ++i)
+        setMacroName (i, p.macroNames[(size_t) i].isNotEmpty() ? p.macroNames[(size_t) i] : "Macro " + juce::String (i + 1));
+
+    if (p.fxOrder.isNotEmpty()) engine.fx.orderFromString (p.fxOrder);
+    else engine.fx.setOrder (FxChain::defaultOrder());
+
+    currentPresetName = p.name;
+    currentPresetCategory = p.category;
+    planetIndex.store (p.planet);
+    engine.ensureResources();
+    presetVersion.fetch_add (1);
+}
+
+Preset PlanetsProcessor::captureState (const juce::String& name, const juce::String& category) const
+{
+    const auto& reg = ParamRegistry::get();
+    Preset p;
+    p.factory = false;
+    p.name = name;
+    p.category = category;
+    p.planet = planetIndex.load();
+    for (int i = 0; i < reg.size(); ++i)
+    {
+        const auto& d = reg.def (i);
+        if (auto* prm = apvts.getParameter (d.id))
+        {
+            const float v = prm->convertFrom0to1 (prm->getValue());
+            if (std::abs (v - d.defV) > 1.0e-5f * std::max (1.0f, std::abs (d.maxV - d.minV)))
+                p.values.emplace_back (d.id, v);
+        }
+    }
+    for (int i = 0; i < kNumSlots; ++i)
+    {
+        if (! engine.matrix.isUsed (i)) continue;
+        const auto s = engine.matrix.get (i);
+        PresetMod m;
+        m.src = s.src; m.dest = reg.def (s.dest).id; m.amount = s.amount; m.bipolar = s.bipolar; m.aux = s.aux; m.curve = s.curve;
+        p.mods.push_back (m);
+    }
+    for (int l = 0; l < kNumLfos; ++l) p.lfo[(size_t) l] = engine.lfoShapes.getPoints (l);
+    for (int i = 0; i < kNumMacros; ++i) p.macroNames[(size_t) i] = getMacroName (i);
+    p.fxOrder = engine.fx.orderToString();
+    return p;
+}
+
+void PlanetsProcessor::initSound()
+{
+    Preset p;
+    p.name = "Init";
+    p.category = "Pad";
+    p.planet = planetIndex.load();
+    applyPreset (p);
+    currentFactoryIndex = -1;
+}
+
+// ------------------------------------------------------------------------------------------
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new pxf::PxfAudioProcessor();
+    return new PlanetsProcessor();
 }

@@ -1,84 +1,71 @@
-/*  PXF · PluginProcessor.h
-    Copyright (c) 2026 Henok Habtamu.
-    Released under the GNU Affero General Public License v3.0 — see LICENSE.
-
-*/
-
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
-#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "engine/SynthEngine.h"
+#include "presets/Presets.h"
 
-#include "Parameters.h"
-#include "Presets.h"
-#include "SynthEngine.h"
-#include "GrainEngine.h"
-#include "FxChain.h"
-
-namespace pxf
+class PlanetsProcessor : public juce::AudioProcessor
 {
-    enum Tab { synthTab = 0, grainTab = 1 };
+public:
+    PlanetsProcessor();
+    ~PlanetsProcessor() override;
 
-    class PxfAudioProcessor : public juce::AudioProcessor
-    {
-    public:
-        PxfAudioProcessor();
-        ~PxfAudioProcessor() override = default;
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
 
-        void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-        void releaseResources() override {}
-        bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
-        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
-        using juce::AudioProcessor::processBlock;   // keep the double-precision overload visible
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
 
-        juce::AudioProcessorEditor* createEditor() override;
-        bool hasEditor() const override                  { return true; }
+    const juce::String getName() const override { return "Planets"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 2.0; }
 
-        const juce::String getName() const override      { return "PXF"; }
-        bool acceptsMidi() const override                { return true; }
-        bool producesMidi() const override               { return false; }
-        bool isMidiEffect() const override               { return false; }
-        double getTailLengthSeconds() const override     { return 4.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return currentPresetName; }
+    void changeProgramName (int, const juce::String&) override {}
 
-        int getNumPrograms() override                    { return 1; }
-        int getCurrentProgram() override                 { return 0; }
-        void setCurrentProgram (int) override            {}
-        const juce::String getProgramName (int) override { return "PXF"; }
-        void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
 
-        void getStateInformation (juce::MemoryBlock&) override;
-        void setStateInformation (const void*, int) override;
+    // ---------------------------------------------------------------------------------------
+    /** Message thread. Loads a preset (factory or user). */
+    void applyPreset (const planets::Preset& p);
+    /** Captures the current sound as a preset. */
+    planets::Preset captureState (const juce::String& name, const juce::String& category) const;
+    void initSound();
 
-        // ---- preset browser ----
-        int  getPresetIndex() const noexcept { return presetIndex.load(); }
-        void loadPreset (int index);
-        void stepPreset (int delta);
+    juce::String getMacroName (int i) const;
+    void setMacroName (int i, const juce::String& n);
 
-        // ---- tabs ----
-        int  getActiveTab() const noexcept { return activeTab.load(); }
-        void setActiveTab (int tab);
+    juce::AudioProcessorValueTreeState apvts;
+    planets::SynthEngine engine;
+    juce::MidiKeyboardState keyboardState;
 
-        // ---- grain sample (message thread) ----
-        bool loadSample (const juce::File& file, juce::String& errorOut);
+    juce::String currentPresetName { "Init" };
+    juce::String currentPresetCategory { "Pad" };
+    int currentFactoryIndex = -1;
+    std::atomic<int> planetIndex { 2 };
+    std::atomic<int> themeIndex { 0 };
+    std::atomic<int> presetVersion { 0 };     // bumped whenever a preset/state is loaded
+    float uiScale = 0.0f;                     // 0 = pick a size that fits the screen
+    std::atomic<int> uiBend { -1 }, uiModWheel { -1 };   // wheel moves from the editor, -1 = none pending
+    int lastTab = 0;
+    bool cosmosView = true;
 
-        juce::AudioProcessorValueTreeState apvts;
-        GrainEngine grain;
+private:
+    juce::ValueTree extraState() const;
+    void loadExtraState (const juce::ValueTree& t);
 
-    private:
-        void renderEngine (juce::AudioBuffer<float>& buffer, int start, int num, int tab);
-        void pullParameters();
+    std::array<juce::String, planets::kNumMacros> macroNames;
+    mutable juce::CriticalSection nameLock;
+    double internalPpq = 0.0;
 
-        std::atomic<float>* raw (const char* id) const;
-
-        juce::AudioFormatManager formatManager;
-
-        SynthEngine synth;
-        FxChain     fx;
-
-        std::atomic<int> presetIndex { 0 };
-        std::atomic<int> activeTab   { synthTab };
-        int lastTab = synthTab;
-
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PxfAudioProcessor)
-    };
-}
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlanetsProcessor)
+};
