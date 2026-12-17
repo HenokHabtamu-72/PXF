@@ -1,0 +1,108 @@
+#pragma once
+
+#include "Widgets.h"
+#include "../presets/Presets.h"
+#include "../presets/Favorites.h"
+
+class PlanetsProcessor;
+
+namespace planets
+{
+/**
+    Factory and user preset browser, shown over the synth.
+
+    Tabs filter by category (plus favorites and the user's own presets), the search box and the world
+    menu narrow the list further. One click loads a preset; resting the mouse on a row for a moment plays
+    a short preview of it through the plugin's output. Stars mark favorites, which are shared by every
+    instance and kept next to the user preset folder.
+*/
+class PresetBrowser : public juce::Component, private juce::ListBoxModel, private juce::Timer
+{
+public:
+    explicit PresetBrowser (PlanetsProcessor& p);
+    ~PresetBrowser() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+    bool keyPressed (const juce::KeyPress&) override;
+
+    /** Re-reads the user folder and the favorites file and rebuilds the list. */
+    void reload();
+    /** Hover audition, thumbnails and status; runs from an internal timer while visible and from the
+        editor's tick (so offline screenshots see a finished browser). */
+    void refresh();
+
+    std::function<void (const Preset&, int factoryIndex)> onLoad;
+    std::function<void()> onClose;
+
+    /** All, the eight categories, favorites, user. */
+    enum { tabAll = 0, tabFavorites = 9, tabUser = 10, kNumTabs = 11 };
+    void setTab (int t);
+    int getTab() const noexcept { return tab; }
+    int numShown() const noexcept { return (int) shown.size(); }
+
+private:
+    class Row;
+    class TabBar;
+    friend class Row;
+    friend class TabBar;
+
+    struct Entry { const Preset* p = nullptr; int factoryIndex = -1; juce::String key; };
+
+    // ListBoxModel
+    int getNumRows() override { return (int) shown.size(); }
+    void paintListBoxItem (int, juce::Graphics&, int, int, bool) override {}
+    juce::Component* refreshComponentForRow (int row, bool selected, juce::Component* existing) override;
+    void selectedRowsChanged (int lastRowSelected) override;
+    void returnKeyPressed (int lastRowSelected) override;
+    void listWasScrolled() override;
+    void timerCallback() override { refresh(); }
+
+    const Entry* entry (int row) const;
+    void filter();
+    bool matches (const Preset& p, const juce::StringArray& words, int world) const;
+    juce::String tabName (int t) const;
+    bool isCurrent (const Entry& e) const;
+    bool isFavorite (int row) const;
+    void selectCurrent();
+    void load (int row);
+    void hover (int row);
+    void toggleFavorite (int row);
+    void showRowMenu (int row);
+    void beginRename (int row);
+    void commitRename();
+    void cancelRename();
+    void askDelete (int row);
+    void confirmDelete (int row);
+    void showSaveRow (bool show);
+    void confirmSave();
+    void setStatus (const juce::String& s);
+    void stopPreview();
+    void repaintRow (int row);
+    juce::Rectangle<int> listArea() const;
+
+    PlanetsProcessor& proc;
+    juce::SharedResourcePointer<FavoritesStore> favorites;
+    std::unique_ptr<TabBar> tabBar;
+    juce::ListBox list { "presets", this };
+    juce::TextEditor search, renameBox, saveName;
+    juce::ComboBox worldBox, saveCategory;
+    juce::ToggleButton previewBtn { "Preview" };
+    juce::Slider previewGain;
+    juce::TextButton saveBtn { "Save" }, folderBtn { "Open folder" }, closeBtn { "Close" },
+                     saveOk { "Save" }, saveCancel { "Cancel" };
+
+    std::vector<Preset> user;
+    std::vector<Entry> shown;
+    std::array<int, kNumTabs> counts {};
+    int tab = tabAll;
+    int hoverRow = -1, playingRow = -1, renameRow = -1, deleteRow = -1;
+    double hoverSince = 0.0, leftAt = 0.0, statusAt = 0.0;
+    bool auditioned = false, fetched = false, neighboursFetched = false, wasSounding = false;
+    bool saving = false, replacePending = false, ignoreSelection = false, gainDirty = false;
+    double lastDiskCheck = 0.0;
+    juce::String status, renameKey;
+    int seenFavVersion = -1;
+};
+} // namespace planets

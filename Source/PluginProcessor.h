@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "engine/SynthEngine.h"
 #include "presets/Presets.h"
+#include "presets/PreviewPlayer.h"
 
 class PlanetsProcessor : public juce::AudioProcessor
 {
@@ -47,6 +48,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     planets::SynthEngine engine;
     juce::MidiKeyboardState keyboardState;
+    planets::PreviewPlayer preview;           // preset browser hover audition, mixed into the output
 
     juce::String currentPresetName { "Init" };
     juce::String currentPresetCategory { "Synths" };

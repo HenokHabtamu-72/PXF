@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "ui/Pages.h"
 #include "ui/Cosmos.h"
+#include "ui/Browser.h"
 #include "planets/PlanetRenderer.h"
 
 namespace planets
@@ -366,6 +367,8 @@ public:
             if (cosmosMode) cosmos->refresh (now);
             else pages[(size_t) tab]->refresh();
         }
+        else
+            browser->refresh();
         modStrip.refresh();
         for (int i = 0; i < kNumMacros; ++i)
         {

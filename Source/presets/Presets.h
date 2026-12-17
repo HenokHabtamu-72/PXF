@@ -58,6 +58,19 @@ public:
     static juce::File userFolder();
     static std::vector<Preset> loadUserPresets();
     static bool saveUserPreset (const Preset& p, juce::String& error);
+
+    /** The file a user preset called 'name' is saved to. */
+    static juce::File userPresetFile (const juce::String& name);
+    /** Renames a saved user preset (file and the name stored in it). Updates p on success. */
+    static bool renameUserPreset (Preset& p, const juce::String& newName, juce::String& error);
+    /** Moves a saved user preset to the trash. */
+    static bool deleteUserPreset (const Preset& p);
+
+    /** Maps any category name (including the older singular ones) onto categories(). */
+    static juce::String normaliseCategory (const juce::String& category);
+
+    /** Stable identity of a preset, used for favorites and preview caching. */
+    static juce::String keyFor (const Preset& p);
 };
 
 /** Every parameter's plain value for this preset (defaults where the preset sets nothing). */

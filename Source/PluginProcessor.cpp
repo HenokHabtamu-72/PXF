@@ -29,6 +29,7 @@ bool PlanetsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void PlanetsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    preview.prepare (sampleRate, samplesPerBlock);
     keyboardState.reset();
 }
 
@@ -61,6 +62,7 @@ void PlanetsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         internalPpq = h.ppq;
 
     engine.process (buffer, midi, h);
+    preview.process (buffer);
 }
 
 juce::AudioProcessorEditor* PlanetsProcessor::createEditor()
@@ -113,7 +115,7 @@ void PlanetsProcessor::loadExtraState (const juce::ValueTree& x)
         setMacroName (i, m.getProperty ("m" + juce::String (i + 1), "Macro " + juce::String (i + 1)).toString());
     engine.fx.orderFromString (x.getProperty ("fxorder").toString());
     currentPresetName = x.getProperty ("preset", "Init").toString();
-    currentPresetCategory = x.getProperty ("category", "Pad").toString();
+    currentPresetCategory = PresetLibrary::normaliseCategory (x.getProperty ("category", "Synths").toString());
     currentFactoryIndex = (int) x.getProperty ("factoryIndex", -1);
     planetIndex.store ((int) x.getProperty ("planet", 2));
     themeIndex.store ((int) x.getProperty ("theme", 0));
