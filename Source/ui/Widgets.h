@@ -58,6 +58,8 @@ void setButtonStyle (juce::Button&, ButtonStyle);
 // --------------------------------------------------------------------------------------------
 /** Panel material (base colour plus grain) inside r. */
 void fillPanel (juce::Graphics&, juce::Rectangle<float> r, float radius = 0.0f, juce::Colour base = {});
+/** Frees the panel grain tile (the last editor closing). */
+void releaseGrain();
 /** A recessed window for displays and read-outs. */
 void drawWell (juce::Graphics&, juce::Rectangle<float> r, float radius = 6.0f);
 /** Print colours inside a well (wells stay dark on light panels). */

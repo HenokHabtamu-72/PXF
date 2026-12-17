@@ -9,6 +9,9 @@ class PlanetsProcessor;
 namespace planets
 {
 /** The COSMOS system: the selected world, its moons (the Orbit modulators) and the world's presets. */
+/** Frees the world strip thumbnails (the last editor closing). */
+void releaseCosmosCaches();
+
 class CosmosView : public juce::Component
 {
 public:

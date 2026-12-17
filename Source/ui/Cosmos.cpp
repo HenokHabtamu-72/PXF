@@ -14,6 +14,12 @@ std::array<juce::Image, kNumPlanets>& thumbCache()
 const float kMoonR[4] = { 7.0f, 5.5f, 6.5f, 4.5f };
 } // namespace
 
+void releaseCosmosCaches() { for (auto& im : thumbCache()) im = {}; }
+
+namespace
+{
+} // namespace
+
 CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
 {
     addAndMakeVisible (prevBtn);

@@ -17,6 +17,9 @@ namespace planets
     a short preview of it through the plugin's output. Stars mark favorites, which are shared by every
     instance and kept next to the user preset folder.
 */
+/** Frees the browser's planet thumbnails (the last editor closing). */
+void releaseBrowserCaches();
+
 class PresetBrowser : public juce::Component, private juce::ListBoxModel, private juce::Timer
 {
 public:

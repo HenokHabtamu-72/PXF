@@ -206,6 +206,8 @@ std::vector<CacheEntry>& cache()
 }
 } // namespace
 
+void KnobRenderer::releaseCache() { cache().clear(); }
+
 juce::Image KnobRenderer::body (int diameterPx, const KnobLook& look)
 {
     diameterPx = juce::jlimit (8, 400, diameterPx);

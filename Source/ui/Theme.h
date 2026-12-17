@@ -41,6 +41,8 @@ int currentThemeIndex();
 
 namespace Fonts
 {
+    /** Drops the embedded typefaces; they load again on next use. Called when the last editor closes. */
+    void releaseFaces();
     /** Interface text (Geist). bold = semibold. */
     juce::Font ui (float height, bool bold = false);
     /** Regular weight for longer text. */

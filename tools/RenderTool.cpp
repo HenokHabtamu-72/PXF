@@ -569,6 +569,18 @@ int main (int argc, char* argv[])
             const auto ms = (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0;
             r.draw (g, { (float) ((i % cols) * cell + cell / 2), (float) ((i / cols) * cell + cell / 2) }, 3.0, 0.3f);
             std::printf ("%-12s %.2f ms/frame (canvas %d)\n", planets::planetInfo (i).id, ms, r.canvasSize());
+            {
+                // each world on its own transparent canvas, for illustrations
+                juce::Image one (juce::Image::ARGB, r.canvasSize(), r.canvasSize(), true);
+                {
+                    juce::Graphics og (one);
+                    r.draw (og, { r.canvasSize() * 0.5f, r.canvasSize() * 0.5f }, 3.0, 0.3f);
+                }
+                const auto of = outDir.getChildFile (juce::String::formatted ("world_%02d_", i) + planets::planetInfo (i).id + ".png");
+                of.deleteFile();
+                juce::PNGImageFormat png1;
+                if (auto os1 = of.createOutputStream()) png1.writeImageToStream (one, *os1);
+            }
         }
         juce::PNGImageFormat png;
         const auto f = outDir.getChildFile ("planets.png");

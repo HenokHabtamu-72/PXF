@@ -27,6 +27,8 @@ public:
     /** Image for a knob body of the given diameter in physical pixels. The image is larger than the
         knob by pad() on every side, to hold the shadow; its centre is the knob's centre. */
     static juce::Image body (int diameterPx, const KnobLook& look);
+    /** Frees every cached body image (the last editor closing). */
+    static void releaseCache();
     static int pad (int diameterPx) noexcept { return (int) std::ceil ((float) diameterPx * 0.22f) + 2; }
 
     /** Radius of the top insert as a fraction of the body radius (0 when there is none). */

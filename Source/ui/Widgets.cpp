@@ -21,9 +21,12 @@ ButtonStyle styleOf (const juce::Button& b)
 float textWidth (const juce::Font& f, const juce::String& s) { return juce::GlyphArrangement::getStringWidth (f, s); }
 
 /** Tileable grain: black and white specks at low alpha, laid over the panel colour. */
+juce::Image& grainStore() { static juce::Image img; return img; }
+
 const juce::Image& grainTile()
 {
-    static const juce::Image img = []
+    auto& img = grainStore();
+    if (! img.isValid()) img = []
     {
         constexpr int n = 192;
         juce::Image im (juce::Image::ARGB, n, n, true);
@@ -173,6 +176,8 @@ void drawJack (juce::Graphics& g, juce::Rectangle<float> r, float level, bool ho
     }
 }
 } // namespace
+
+void releaseGrain() { grainStore() = {}; }
 
 void setButtonStyle (juce::Button& b, ButtonStyle s)
 {

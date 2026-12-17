@@ -84,11 +84,21 @@ namespace
     {
         return juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
     }
-    juce::Typeface::Ptr regularFace()  { static auto t = face (BinaryData::GeistRegular_ttf, BinaryData::GeistRegular_ttfSize); return t; }
-    juce::Typeface::Ptr mediumFace()   { static auto t = face (BinaryData::GeistMedium_ttf, BinaryData::GeistMedium_ttfSize); return t; }
-    juce::Typeface::Ptr semiFace()     { static auto t = face (BinaryData::GeistSemiBold_ttf, BinaryData::GeistSemiBold_ttfSize); return t; }
-    juce::Typeface::Ptr monoFace()     { static auto t = face (BinaryData::GeistMonoMedium_ttf, BinaryData::GeistMonoMedium_ttfSize); return t; }
+    // held until the last editor closes (releaseFaces), never until the host unloads the plugin
+    struct Faces { juce::Typeface::Ptr regular, medium, semi, mono; };
+    Faces& faces() { static Faces f; return f; }
+    juce::Typeface::Ptr get (juce::Typeface::Ptr& slot, const char* data, int size)
+    {
+        if (slot == nullptr) slot = face (data, size);
+        return slot;
+    }
+    juce::Typeface::Ptr regularFace()  { return get (faces().regular, BinaryData::GeistRegular_ttf, BinaryData::GeistRegular_ttfSize); }
+    juce::Typeface::Ptr mediumFace()   { return get (faces().medium, BinaryData::GeistMedium_ttf, BinaryData::GeistMedium_ttfSize); }
+    juce::Typeface::Ptr semiFace()     { return get (faces().semi, BinaryData::GeistSemiBold_ttf, BinaryData::GeistSemiBold_ttfSize); }
+    juce::Typeface::Ptr monoFace()     { return get (faces().mono, BinaryData::GeistMonoMedium_ttf, BinaryData::GeistMonoMedium_ttfSize); }
 }
+
+void releaseFaces() { faces() = {}; }
 
 juce::Font ui (float height, bool isBold)
 {

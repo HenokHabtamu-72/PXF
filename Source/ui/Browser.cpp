@@ -20,6 +20,12 @@ std::array<juce::Image, kNumPlanets>& thumbs()
     return t;
 }
 
+} // namespace
+
+void releaseBrowserCaches() { for (auto& im : thumbs()) im = {}; }
+
+namespace
+{
 juce::String quoted (const juce::String& s)
 {
     return juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x9c")) + s + juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x9d"));

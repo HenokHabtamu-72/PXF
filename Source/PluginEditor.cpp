@@ -2,6 +2,7 @@
 #include "ui/Pages.h"
 #include "ui/Cosmos.h"
 #include "ui/Browser.h"
+#include "ui/KnobRenderer.h"
 #include "planets/PlanetRenderer.h"
 
 namespace planets
@@ -521,9 +522,16 @@ private:
 } // namespace planets
 
 // ============================================================================================
+namespace
+{
+    // editors open across every instance in this process; the shared UI caches live while it is non-zero
+    int liveEditors = 0;
+}
+
 PlanetsEditor::PlanetsEditor (PlanetsProcessor& p)
     : AudioProcessorEditor (p), proc (p)
 {
+    ++liveEditors;
     setLookAndFeel (&lnf);
     view = std::make_unique<planets::MainView> (p, lnf);
     view->onScale = [this] (float s) { setScale (s); };
@@ -535,7 +543,7 @@ PlanetsEditor::PlanetsEditor (PlanetsProcessor& p)
         s = 1.0f;
         if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
-            const auto area = d->userArea;
+            const auto area = d->userBounds;
             s = juce::jmin (1.0f, (float) (area.getHeight() - 140) / (float) kHeight, (float) (area.getWidth() - 60) / (float) kWidth);
             s = juce::jmax (0.6f, s);
         }
@@ -552,6 +560,15 @@ PlanetsEditor::~PlanetsEditor()
     stopTimer();
     view.reset();
     setLookAndFeel (nullptr);
+    // free fonts and cached images while the graphics back end is certainly alive, never at unload
+    if (--liveEditors == 0)
+    {
+        planets::releaseBrowserCaches();
+        planets::releaseCosmosCaches();
+        planets::KnobRenderer::releaseCache();
+        planets::releaseGrain();
+        planets::Fonts::releaseFaces();
+    }
 }
 
 void PlanetsEditor::setScale (float s)
