@@ -100,6 +100,7 @@ public:
         const auto* e = owner.entry (row);
         if (e == nullptr) return;
         const auto& t = theme();
+        const auto ink = wellText(), inkDim = wellDim();
         const auto l = rowLayout (getWidth(), getHeight());
         auto b = getLocalBounds().toFloat();
         const bool cur = owner.isCurrent (*e);
@@ -110,17 +111,17 @@ public:
 
         if (cur)
         {
-            g.setColour (t.accent.withAlpha (0.13f));
+            g.setColour (ink.withAlpha (0.075f));
             g.fillRect (b);
             g.setColour (t.accent);
             g.fillRect (b.withWidth (2.0f));
         }
         else if (over)
         {
-            g.setColour (t.text.withAlpha (0.06f));
+            g.setColour (ink.withAlpha (0.045f));
             g.fillRect (b);
         }
-        g.setColour (t.outline.withAlpha (0.5f));
+        g.setColour (wellGrid());
         g.fillRect (b.removeFromBottom (1.0f).withTrimmedLeft (8.0f).withTrimmedRight (8.0f));
 
         // star
@@ -133,19 +134,19 @@ public:
         else
         {
             const bool hot = zone == zStar;
-            g.setColour (hot ? t.text : t.dim.withAlpha (over ? 0.8f : 0.4f));
+            g.setColour (hot ? ink : inkDim.withAlpha (over ? 0.8f : 0.4f));
             g.strokePath (sp, juce::PathStrokeType (1.1f, juce::PathStrokeType::curved));
         }
 
         // name, category, world
         if (owner.renameRow != row)
         {
-            g.setColour (t.text);
+            g.setColour (ink);
             g.setFont (Fonts::ui (16.0f, cur));
             g.drawText (e->p->name, l.name, juce::Justification::centredLeft, true);
         }
         g.setFont (Fonts::ui (14.5f));
-        g.setColour (t.dim);
+        g.setColour (inkDim);
         g.drawText (e->p->category, l.category, juce::Justification::centredLeft, true);
 
         auto w = l.world;
@@ -159,11 +160,11 @@ public:
         }
         else
         {
-            g.setColour (t.outline);
+            g.setColour (wellGrid());
             g.drawEllipse (thumb.reduced (2.0f), 1.0f);
         }
         w.removeFromLeft (7);
-        g.setColour (t.dim);
+        g.setColour (inkDim);
         g.drawText (planetInfo (planet).name, w, juce::Justification::centredLeft, true);
 
         // the preset being previewed
@@ -183,11 +184,11 @@ public:
         g.setFont (Fonts::ui (14.5f));
         if (asking)
         {
-            g.setColour (t.text);
+            g.setColour (ink);
             g.drawText ("Delete this preset?", l.ask, juce::Justification::centredRight, false);
             g.setColour (zone == zConfirm ? t.accent.brighter (0.2f) : t.accent);
             g.drawText ("Delete", l.confirm, juce::Justification::centred, false);
-            g.setColour (zone == zKeep ? t.text : t.dim);
+            g.setColour (zone == zKeep ? ink : inkDim);
             g.drawText ("Keep", l.keep, juce::Justification::centred, false);
             return;
         }
@@ -195,13 +196,13 @@ public:
         auto notesR = actions ? l.notes.withRight (l.rename.getX() - 8) : l.notes;
         juce::String notes = e->p->description;
         if (notes.isEmpty() && isUser) notes = "Your preset";
-        g.setColour (t.dim.withAlpha (0.75f));
+        g.setColour (inkDim.withMultipliedAlpha (0.85f));
         g.drawText (notes, notesR, juce::Justification::centredLeft, true);
         if (actions)
         {
-            g.setColour (zone == zRename ? t.text : t.dim);
+            g.setColour (zone == zRename ? ink : inkDim);
             g.drawText ("Rename", l.rename, juce::Justification::centred, false);
-            g.setColour (zone == zDelete ? t.text : t.dim);
+            g.setColour (zone == zDelete ? ink : inkDim);
             g.drawText ("Delete", l.del, juce::Justification::centred, false);
         }
     }
@@ -678,6 +679,13 @@ void PresetBrowser::stopPreview()
 void PresetBrowser::refresh()
 {
     const double now = nowSeconds();
+    if (lensEpoch <= 0.0) lensEpoch = now;
+    if (isVisible()) repaint (lensCircle().getSmallestIntegerContainer().expanded (2));
+    if (const auto* le = lensEntry(); le != lensShown)
+    {
+        lensShown = le;
+        repaint (lensArea);
+    }
 
     // planet thumbnails, one per call until all are drawn
     auto& th = thumbs();
@@ -1013,6 +1021,107 @@ bool PresetBrowser::keyPressed (const juce::KeyPress& k)
     return false;
 }
 
+const PresetBrowser::Entry* PresetBrowser::lensEntry() const
+{
+    if (const auto* e = entry (hoverRow)) return e;
+    if (const auto* e = entry (list.getSelectedRow())) return e;
+    for (auto& e : shown)
+        if (isCurrent (e)) return &e;
+    return shown.empty() ? nullptr : &shown.front();
+}
+
+juce::Rectangle<float> PresetBrowser::lensCircle() const
+{
+    auto r = lensArea.toFloat().reduced (18.0f, 16.0f);
+    const float d = juce::jmin (r.getWidth(), r.getHeight() * 0.56f);
+    return juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX(), r.getY() + d * 0.5f });
+}
+
+void PresetBrowser::paintLens (juce::Graphics& g)
+{
+    const auto& t = theme();
+    drawPanel (g, lensArea.toFloat(), {});
+    const auto* e = lensEntry();
+    const auto lens = lensCircle();
+    const auto c = lens.getCentre();
+    const float R = lens.getWidth() * 0.5f;
+
+    // a turned metal bezel around a dark glass window
+    g.setColour (juce::Colours::black.withAlpha (t.light ? 0.20f : 0.45f));
+    g.fillEllipse (lens.translated (0.0f, 2.0f));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe4e4e0), c.x - R * 0.6f, c.y - R,
+                                             juce::Colour (0xff5d5e62), c.x + R * 0.6f, c.y + R, false));
+    g.fillEllipse (lens);
+    const auto glass = lens.reduced (R * 0.075f);
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawEllipse (glass.expanded (0.5f), 1.2f);
+    g.setColour (t.bg);
+    g.fillEllipse (glass);
+
+    if (e != nullptr)
+    {
+        const int planet = juce::jlimit (0, kNumPlanets - 1, e->p->planet);
+        const int diam = juce::roundToInt (glass.getWidth() * 0.62f);
+        if (lensPlanet.planet() != planet || lensPlanet.diameter() != diam)
+            lensPlanet.setup (planet, diam);
+        juce::Graphics::ScopedSaveState s (g);
+        juce::Path clip;
+        clip.addEllipse (glass);
+        g.reduceClipRegion (clip);
+        lensPlanet.draw (g, c, nowSeconds() - lensEpoch, 0.0f);
+    }
+
+    // glass: an inner shadow and one soft reflection
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), c.x, c.y,
+                                             juce::Colours::black.withAlpha (0.55f), c.x + glass.getWidth() * 0.5f, c.y, true));
+    g.fillEllipse (glass);
+    {
+        juce::Graphics::ScopedSaveState s (g);
+        juce::Path clip;
+        clip.addEllipse (glass);
+        g.reduceClipRegion (clip);
+        const juce::Point<float> hc (c.x - R * 0.38f, c.y - R * 0.46f);
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.075f), hc.x, hc.y,
+                                                 juce::Colours::white.withAlpha (0.0f), hc.x + R * 0.62f, hc.y, true));
+        g.fillEllipse (juce::Rectangle<float> (R * 1.24f, R * 1.24f).withCentre (hc));
+    }
+
+    if (e == nullptr) return;
+    auto r = lensArea.reduced (22, 0);
+    r.setTop ((int) lens.getBottom() + 18);
+    g.setColour (t.text);
+    g.setFont (Fonts::ui (19.0f, true));
+    g.drawText (e->p->name, r.removeFromTop (26), juce::Justification::centredLeft, true);
+    g.setColour (t.dim);
+    g.setFont (Fonts::ui (14.0f));
+    const int planet = juce::jlimit (0, kNumPlanets - 1, e->p->planet);
+    g.drawText (e->p->category + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + planetInfo (planet).name,
+                r.removeFromTop (20), juce::Justification::centredLeft, true);
+    r.removeFromTop (8);
+    if (e->p->description.isNotEmpty())
+    {
+        g.setFont (Fonts::regular (14.5f));
+        g.setColour (t.text.withAlpha (0.82f));
+        g.drawFittedText (e->p->description, r.removeFromTop (58), juce::Justification::topLeft, 3, 1.0f);
+    }
+    // the four macros, printed like a legend under the window
+    juce::StringArray names;
+    for (int i = 0; i < 4; ++i)
+        if (e->p->macroNames[(size_t) i].isNotEmpty()) names.add (juce::String (i + 1) + "  " + e->p->macroNames[(size_t) i]);
+    if (! names.isEmpty())
+    {
+        auto m = r.removeFromBottom (juce::jmin (r.getHeight(), 22 * ((names.size() + 1) / 2) + 8));
+        g.setColour (t.outline);
+        g.fillRect (m.removeFromTop (1));
+        m.removeFromTop (7);
+        g.setFont (Fonts::ui (13.5f));
+        g.setColour (t.dim);
+        const int cw = m.getWidth() / 2;
+        for (int i = 0; i < names.size(); ++i)
+            g.drawText (names[i], m.getX() + (i % 2) * cw, m.getY() + (i / 2) * 22, cw - 6, 20, juce::Justification::centredLeft, true);
+    }
+}
+
 juce::Rectangle<int> PresetBrowser::listArea() const
 {
     return list.getBounds();
@@ -1050,15 +1159,24 @@ void PresetBrowser::resized()
         row.removeFromLeft (6);
         saveCancel.setBounds (row.removeFromLeft (80));
     }
-    r.removeFromTop (6);
-    list.setBounds (r);
+    r.removeFromTop (12);
+    lensArea = r.removeFromRight (juce::jlimit (240, 340, r.getWidth() / 3));
+    r.removeFromRight (14);
+    wellArea = r;
+    list.setBounds (r.reduced (6, 6));
     if (renameRow >= 0) cancelRename();
 }
 
 void PresetBrowser::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    g.fillAll (t.bg);
+    const auto all = getLocalBounds().toFloat();
+    fillPanel (g, all);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (t.light ? 0.10f : 0.025f), 0.0f, 0.0f,
+                                             juce::Colours::black.withAlpha (t.light ? 0.05f : 0.10f), 0.0f, all.getBottom(), false));
+    g.fillRect (all);
+    drawWell (g, wellArea.toFloat(), 8.0f);
+    paintLens (g);
 
     auto head = getLocalBounds().reduced (20, 12).removeFromTop (34);
     head.setRight (search.getX() - 16);
@@ -1094,7 +1212,7 @@ void PresetBrowser::paint (juce::Graphics& g)
         else if (tab == tabFavorites) msg = "Star a preset and it waits for you here.";
         else if (tab == tabUser) msg = "Sounds you save with Save appear here.";
         else msg = "No presets in this category yet.";
-        g.setColour (t.dim);
+        g.setColour (wellDim());
         g.setFont (Fonts::ui (16.0f));
         g.drawText (msg, listArea().withHeight (juce::jmin (listArea().getHeight(), 120)), juce::Justification::centred, true);
     }

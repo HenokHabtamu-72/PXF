@@ -3,6 +3,7 @@
 #include "Widgets.h"
 #include "../presets/Presets.h"
 #include "../presets/Favorites.h"
+#include "../planets/PlanetRenderer.h"
 
 class PlanetsProcessor;
 
@@ -81,6 +82,9 @@ private:
     void stopPreview();
     void repaintRow (int row);
     juce::Rectangle<int> listArea() const;
+    const Entry* lensEntry() const;
+    juce::Rectangle<float> lensCircle() const;
+    void paintLens (juce::Graphics&);
 
     PlanetsProcessor& proc;
     juce::SharedResourcePointer<FavoritesStore> favorites;
@@ -104,5 +108,9 @@ private:
     double lastDiskCheck = 0.0;
     juce::String status, renameKey;
     int seenFavVersion = -1;
+    juce::Rectangle<int> wellArea, lensArea;
+    PlanetRenderer lensPlanet;
+    const Entry* lensShown = nullptr;
+    double lensEpoch = 0.0;
 };
 } // namespace planets
