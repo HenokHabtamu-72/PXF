@@ -876,6 +876,10 @@ namespace
 {
 struct BodyShape { float ratio[kBodyModesPerString]; float amp[kBodyModesPerString]; float dec[kBodyModesPerString]; };
 
+// How strongly the strings take up what the voices play. The input scales with (1 - r)^kBodyInExp: between
+// energy-flat (0.5) and level-flat (1.0), so long memories pick up short notes without sustained chords running away.
+constexpr float kBodyInExp = 0.6f, kBodyInGain = 0.5f, kBodyOutGain = 0.5f;
+
 const BodyShape& bodyShape (int type) noexcept
 {
     static const BodyShape shapes[kNumBodyTypes] = {
@@ -940,7 +944,7 @@ void PhysicalGlobal::reset() noexcept
 void PhysicalGlobal::noteOn (int noteNumber, float velocity) noexcept
 {
     juce::ignoreUnused (velocity);
-    if (! wasOn || lastTuning != bodyFollow) return;
+    // queued even before the body has run once, so the first notes after switching it on are not lost
     if (numPending < 8) pendingNotes[numPending++] = noteNumber;
 }
 
@@ -963,6 +967,7 @@ void PhysicalGlobal::retune (const ParamView& pv) noexcept
     }
 
     // follow mode: the oldest string takes each new note; a note already held by a string just refreshes it
+    if (tuning != bodyFollow) numPending = 0;
     for (int i = 0; i < numPending; ++i)
     {
         float nn = (float) pendingNotes[i];
@@ -1032,9 +1037,9 @@ void PhysicalGlobal::updateCoefficients (const ParamView& pv, float energy) noex
             const float nrm = 1.0f / std::sqrt (sn * sn + cs * cs);
             cr[idx] = r * cs * nrm;
             ci[idx] = r * sn * nrm;
-            gin[idx] = std::pow (std::max (1.0e-9f, 1.0f - r), 0.75f) * 0.22f;
-            gl[idx] = sh.amp[j] * pl * 0.32f;
-            gr[idx] = sh.amp[j] * pr * 0.32f;
+            gin[idx] = std::pow (std::max (1.0e-9f, 1.0f - r), kBodyInExp) * kBodyInGain;
+            gl[idx] = sh.amp[j] * pl * kBodyOutGain;
+            gr[idx] = sh.amp[j] * pr * kBodyOutGain;
         }
     }
 }
@@ -1051,6 +1056,7 @@ void PhysicalGlobal::process (float* L, float* R, int n, const ParamView& pv) no
             stringCount.store (0, std::memory_order_relaxed);
         }
         wasOn = false;
+        numPending = 0;
         return;
     }
     if (! wasOn) tuningDirty = true;
@@ -1071,7 +1077,10 @@ void PhysicalGlobal::process (float* L, float* R, int n, const ParamView& pv) no
 
     retune (pv);
     if (silent && inE < 1.0e-12f && ! tuningDirty)
+    {
+        publishDisplay();
         return;
+    }
 
     updateCoefficients (pv, bloomEnergy);
 
@@ -1085,7 +1094,7 @@ void PhysicalGlobal::process (float* L, float* R, int n, const ParamView& pv) no
     }
 
     float e = energyOf (yr, yi, count);
-    constexpr float kMaxEnergy = 60.0f;
+    constexpr float kMaxEnergy = 12.0f;   // the body saturates gently instead of running away under long chords
     if (e > kMaxEnergy)
     {
         scaleState (yr, yi, count, std::sqrt (kMaxEnergy / e));
@@ -1103,6 +1112,11 @@ void PhysicalGlobal::process (float* L, float* R, int n, const ParamView& pv) no
     }
     else silent = false;
 
+    publishDisplay();
+}
+
+void PhysicalGlobal::publishDisplay() noexcept
+{
     if (++displayCounter >= 8)
     {
         displayCounter = 0;

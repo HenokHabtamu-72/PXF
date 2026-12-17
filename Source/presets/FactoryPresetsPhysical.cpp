@@ -83,7 +83,7 @@ void addPhysicalPresets (std::vector<Preset>& out)
         Phys b ("Bowed Ring", "Textures", 13, "A bow on a singing bowl that slowly turns to glass. The strings behind it answer in D minor.");
         b.modal (matBowl, exBow, 0.78f, 0.55f, 0.3f, 0.45f).v ("oscA_md_texture", 0.3f).v ("oscA_md_force", 0.75f)
          .ring (2.8f, 0.4f)
-         .body (bodyStrings, bodyFixed, 12.0f, 0.4f, 0.4f, 0.5f, 0.45f).v ("body_root", 2).v ("body_scale", 1)
+         .body (bodyStrings, bodyFixed, 12.0f, 0.28f, 0.35f, 0.5f, 0.45f).v ("body_root", 2).v ("body_scale", 1)
          .v ("oscA_oct", -1)
          .v ("lfo1_sync", 0).v ("lfo1_rate", 0.05f).v ("lfo1_mode", 0)
          .m (msLfo1, "oscA_md_morph", 0.7f)
@@ -94,7 +94,7 @@ void addPhysicalPresets (std::vector<Preset>& out)
          .macro (0, "Bow tone")
          .v ("fx_nebula_on", 1).v ("fx_nebula_mix", 0.25f)
          .v ("fx_atmos_on", 1).v ("fx_atmos_mix", 0.3f).v ("fx_atmos_size", 0.85f)
-         .v ("master", -3.0f);
+         .v ("master", -5.0f);
         add (b);
     }
     {

@@ -93,6 +93,7 @@ public:
 private:
     void retune (const ParamView& pv) noexcept;
     void updateCoefficients (const ParamView& pv, float energy) noexcept;
+    void publishDisplay() noexcept;
 
     float sr = 48000.0f;
     alignas (32) float yr[kBodyModes] {};
