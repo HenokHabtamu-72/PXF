@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "planets/PlanetRenderer.h"
 #include "presets/HeadlessSynth.h"
+#include "ui/KnobRenderer.h"
 
 using namespace planets;
 
@@ -240,6 +241,49 @@ int main (int argc, char* argv[])
             }
         }
         std::printf ("worst realtime factor: %.3f\n", worstCpu);
+        return 0;
+    }
+
+    if (cmd == "knobs")
+    {
+        // contact sheet of knob finishes: knobs <out.png> [theme,theme,...]
+        const juce::File out (args.size() > 1 ? args[1] : "knobs.png");
+        juce::Array<int> ids { 1, 18, 6, 12, 10, 2, 3, 19 };
+        if (args.size() > 2) { ids.clear(); for (auto& t : juce::StringArray::fromTokens (args[2], ",", "")) ids.add (t.getIntValue()); }
+        const float scale = 2.0f;
+        const int W = 900, rowH = 110;
+        const int H = rowH * ids.size();
+        juce::Image img (juce::Image::ARGB, (int) (W * scale), (int) (H * scale), true);
+        {
+            juce::Graphics g (img);
+            g.addTransform (juce::AffineTransform::scale (scale));
+            for (int row = 0; row < ids.size(); ++row)
+            {
+                const auto& t = themeAt (ids[row]);
+                const auto look = KnobLook::fromTheme (t);
+                juce::Rectangle<float> band (0.0f, (float) (row * rowH), (float) W, (float) rowH);
+                g.setColour (t.panel);
+                g.fillRect (band);
+                g.setColour (t.text);
+                g.setFont (Fonts::ui (15.0f));
+                g.drawText (t.name, band.removeFromLeft (150.0f).reduced (14.0f, 0.0f), juce::Justification::centredLeft);
+                const float sizes[] = { 64, 52, 44, 36, 30, 24 };
+                float x = 170.0f;
+                int k = 0;
+                for (float d : sizes)
+                {
+                    const float angle = juce::jmap ((float) ((k * 37) % 100) / 100.0f, -2.35f, 2.35f);
+                    KnobRenderer::draw (g, { x, band.getCentreY() - d * 0.5f, d, d }, angle, look, t.pointer);
+                    x += d + 46.0f;
+                    ++k;
+                }
+            }
+        }
+        juce::PNGImageFormat png;
+        out.deleteFile();
+        juce::FileOutputStream os (out);
+        png.writeImageToStream (img, os);
+        std::printf ("wrote %s\n", out.getFullPathName().toRawUTF8());
         return 0;
     }
 

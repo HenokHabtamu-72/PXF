@@ -9,6 +9,7 @@ class PlanetsProcessor;
 namespace planets
 {
 // --------------------------------------------------------------------------------------------
+/** Draws the instrument's controls: knurled knobs, LED keys, recessed fields and wells. */
 class PlanetsLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -22,6 +23,7 @@ public:
     juce::Font getPopupMenuFont() override;
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     juce::Font getLabelFont (juce::Label&) override;
+    juce::Label* createSliderTextBox (juce::Slider&) override;
 
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
@@ -32,21 +34,49 @@ public:
                            juce::Slider::SliderStyle, juce::Slider&) override;
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
+    void drawPopupMenuItem (juce::Graphics&, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
+                            bool isHighlighted, bool isTicked, bool hasSubMenu, const juce::String& text,
+                            const juce::String& shortcutKeyText, const juce::Drawable* icon, const juce::Colour* textColour) override;
+    void drawPopupMenuSectionHeader (juce::Graphics&, const juce::Rectangle<int>& area, const juce::String& sectionName) override;
+    int getPopupMenuBorderSize() override { return 4; }
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                         int thumbStart, int thumbSize, bool over, bool down) override;
+    int getDefaultScrollbarWidth() override { return 9; }
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+    void drawTooltip (juce::Graphics&, const juce::String& text, int w, int h) override;
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override;
 
 private:
     const Theme* cur = nullptr;
 };
 
+/** Button styles, set with setButtonStyle(): plain keys by default. */
+enum class ButtonStyle { key, led, tab, segment, icon };
+void setButtonStyle (juce::Button&, ButtonStyle);
+
 // --------------------------------------------------------------------------------------------
-/** Draws a titled, rounded module panel. */
+/** Panel material (base colour plus grain) inside r. */
+void fillPanel (juce::Graphics&, juce::Rectangle<float> r, float radius = 0.0f, juce::Colour base = {});
+/** A recessed window for displays and read-outs. */
+void drawWell (juce::Graphics&, juce::Rectangle<float> r, float radius = 6.0f);
+/** Print colours inside a well (wells stay dark on light panels). */
+juce::Colour wellText();
+juce::Colour wellDim();
+juce::Colour wellGrid();
+/** A small LED; level 0..1 (0 = dark). */
+void drawLed (juce::Graphics&, juce::Point<float> centre, float radius, float level);
+/** A printed section outline with its title. */
 void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, bool active = true,
                 juce::Colour accent = {});
+/** A horizontal engraved line. */
+void drawGroove (juce::Graphics&, float x0, float x1, float y);
+/** "LFO1" -> "LFO 1", "ENV1" -> "Env 1": names of mod sources as printed on the panel. */
+juce::String sourceLabel (int src);
 
-/** Rotary parameter knob with modulation ring, value read-out and drop target for mod sources. */
+// --------------------------------------------------------------------------------------------
+/** Rotary parameter knob: a physical cap over a printed scale. The scale lights up to the value,
+    modulation shows on the scale in the accent colour, and the value appears in a pill under it. */
 class Knob : public juce::Slider, public juce::DragAndDropTarget
 {
 public:
@@ -70,6 +100,10 @@ public:
     void itemDropped (const SourceDetails&) override;
 
     juce::String label;
+    /** Prints 0, 5 and 10 around the scale (the macro knobs). */
+    bool numerals = false;
+    /** Height of the caption row under the knob; 0 puts the value pill over the knob's foot. */
+    float captionHeight = 15.0f;
 
 private:
     void showMenu();
@@ -86,7 +120,7 @@ private:
     int seenVersion = -1;
 };
 
-/** Choice parameter as a combo box. */
+/** Choice parameter as a recessed field with a drop-down. */
 class ChoiceBox : public juce::ComboBox
 {
 public:
@@ -95,7 +129,7 @@ private:
     std::unique_ptr<juce::ComboBoxParameterAttachment> att;
 };
 
-/** Bool parameter as a small pill switch with a caption. */
+/** Bool parameter as an LED key with a caption. */
 class Switch : public juce::ToggleButton
 {
 public:
@@ -104,7 +138,7 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> att;
 };
 
-/** A modulation source you drag onto any knob. Shows the source's live value. */
+/** A modulation source as a patch point: drag it onto any knob. The LED shows its live value. */
 class ModChip : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -112,10 +146,14 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
     void refresh();
     int source() const noexcept { return src; }
     std::function<void (int)> onClick;
     bool selected = false;
+    /** Draws only the socket (the macro strip prints the name itself). */
+    bool socketOnly = false;
 private:
     PlanetsProcessor& proc;
     int src;
@@ -152,7 +190,7 @@ private:
     float value, dragStartValue = 0.0f;
 };
 
-/** Small stereo output meter. */
+/** Small stereo output meter: two LED ladders. */
 class OutMeter : public juce::Component
 {
 public:

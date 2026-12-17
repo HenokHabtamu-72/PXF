@@ -12,8 +12,8 @@ juce::String oscPrefix (int i) { return juce::String ("osc") + juce::String::cha
 
 void setupCaption (juce::Label& l, juce::Component& parent, const juce::String& text)
 {
-    l.setText (text, juce::dontSendNotification);
-    l.setFont (Fonts::ui (12.5f, true));
+    l.setText (sentenceCase (text), juce::dontSendNotification);
+    l.setFont (Fonts::ui (13.0f));
     l.setColour (juce::Label::textColourId, theme().dim);
     l.setJustificationType (juce::Justification::centredLeft);
     l.setInterceptsMouseClicks (false, false);
@@ -46,8 +46,8 @@ void flowRow (juce::Rectangle<int> row, const juce::Array<juce::Component*>& com
 void drawCaption (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& s, juce::Justification j = juce::Justification::centredLeft)
 {
     g.setColour (theme().dim);
-    g.setFont (Fonts::ui (12.5f, true));
-    g.drawText (s, r, j, false);
+    g.setFont (Fonts::ui (13.0f));
+    g.drawText (sentenceCase (s), r, j, false);
 }
 } // namespace
 
@@ -122,14 +122,12 @@ void OscDisplay::refresh()
 
 void OscDisplay::paint (juce::Graphics& g)
 {
-    const auto& t = theme();
     auto r = getLocalBounds().toFloat();
-    juce::ColourGradient bgGrad (t.bg.brighter (0.06f), 0, r.getY(), t.bg, 0, r.getBottom(), false);
-    g.setGradientFill (bgGrad);
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (t.outline.withAlpha (0.35f));
+    drawWell (g, r.withTrimmedBottom (1.0f), 7.0f);
+    g.setColour (wellGrid());
     for (int i = 1; i < 8; ++i)
-        g.drawVerticalLine ((int) (r.getX() + r.getWidth() * (float) i / 8.0f), r.getY() + 4.0f, r.getBottom() - 4.0f);
+        g.drawVerticalLine ((int) (r.getX() + r.getWidth() * (float) i / 8.0f), r.getY() + 6.0f, r.getBottom() - 6.0f);
+    g.drawHorizontalLine ((int) r.getCentreY(), r.getX() + 6.0f, r.getRight() - 6.0f);
 
     const int engine = (int) pv ("engine");
     float pos = pv ("pos");
@@ -145,8 +143,6 @@ void OscDisplay::paint (juce::Graphics& g)
         case engGranular: paintGrains (g, r); break;
         default: paintCycle (g, r, engine); break;
     }
-    g.setColour (t.outline);
-    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
 }
 
 void OscDisplay::paintTable (juce::Graphics& g, juce::Rectangle<float> r, int table, float pos)
@@ -155,13 +151,13 @@ void OscDisplay::paintTable (juce::Graphics& g, juce::Rectangle<float> r, int ta
     const Wavetable* wt = proc.engine.tables().get (table);
     const auto& names = WavetableBank::tableNames();
     const juce::String name = names[juce::jlimit (0, names.size() - 1, table)];
-    g.setFont (Fonts::ui (14.0f, true));
-    g.setColour (t.text.withAlpha (0.8f));
-    g.drawText (name.toUpperCase(), r.reduced (10, 6).removeFromTop (16), juce::Justification::topLeft, false);
+    g.setFont (Fonts::ui (14.0f));
+    g.setColour (wellText());
+    g.drawText (name, r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft, false);
     if (wt == nullptr)
     {
-        g.setColour (t.dim);
-        g.drawText ("forming...", r, juce::Justification::centred, false);
+        g.setColour (wellDim());
+        g.drawText ("Forming", r, juce::Justification::centred, false);
         return;
     }
     const int sz = Wavetable::sizeForLevel (4);
@@ -196,7 +192,7 @@ void OscDisplay::paintTable (juce::Graphics& g, juce::Rectangle<float> r, int ta
             const float y = oy - frames[(size_t) k][(size_t) juce::jmin (i, sz - 1)] * amp;
             if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
         }
-        g.setColour (t.accent2.withAlpha (0.08f + 0.22f * (1.0f - d)));
+        g.setColour (t.accent2.withAlpha (0.06f + 0.20f * (1.0f - d)));
         g.strokePath (p, juce::PathStrokeType (1.0f));
     }
     // the frame being played, interpolated
@@ -219,22 +215,20 @@ void OscDisplay::paintTable (juce::Graphics& g, juce::Rectangle<float> r, int ta
     }
     fill.lineTo (ox + base.getWidth(), oy);
     fill.closeSubPath();
-    g.setColour (t.accent.withAlpha (0.16f));
+    g.setColour (t.accent2.withAlpha (0.10f));
     g.fillPath (fill);
-    g.setColour (t.accent.withAlpha (0.35f));
-    g.strokePath (cur, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (t.accent);
-    g.strokePath (cur, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (t.accent2);
+    g.strokePath (cur, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    g.setFont (Fonts::ui (13.0f, true));
-    g.setColour (t.dim);
-    juce::String info = "FRAME " + juce::String (f0 + 1) + " / " + juce::String (cachedFrames);
+    g.setFont (Fonts::mono (12.5f));
+    g.setColour (wellDim());
+    g.drawText ("Frame " + juce::String (f0 + 1) + "/" + juce::String (cachedFrames), r.reduced (12, 8), juce::Justification::bottomRight, false);
     if (table >= WavetableBank::firstPlanetTable())
     {
         const int lat = juce::roundToInt (90.0f - d * 180.0f);
-        info = "SCANNING LATITUDE " + juce::String (std::abs (lat)) + juce::String (lat >= 0 ? " N" : " S") + "   |   " + info;
+        g.drawText ("Latitude " + juce::String (std::abs (lat)) + juce::String (lat >= 0 ? " N" : " S"), r.reduced (12, 8),
+                    juce::Justification::bottomLeft, false);
     }
-    g.drawText (info, r.reduced (10, 6), juce::Justification::bottomRight, false);
 }
 
 void OscDisplay::paintCycle (juce::Graphics& g, juce::Rectangle<float> r, int engine)
@@ -293,14 +287,26 @@ void OscDisplay::paintCycle (juce::Graphics& g, juce::Rectangle<float> r, int en
     }
     f.lineTo (area.getRight(), area.getCentreY());
     f.closeSubPath();
-    g.setColour (t.accent.withAlpha (0.15f));
+    g.setColour (t.accent2.withAlpha (0.10f));
     g.fillPath (f);
-    g.setColour (t.accent);
-    g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setFont (Fonts::ui (14.0f, true));
-    g.setColour (t.text.withAlpha (0.8f));
-    g.drawText (engine == engAnalog ? "ANALOG  |  SINE > TRIANGLE > SAW > PULSE" : "FM  |  RATIO " + juce::String (pv ("fm_ratio"), 2),
-                r.reduced (10, 6).removeFromTop (16), juce::Justification::topLeft, false);
+    g.setColour (t.accent2);
+    g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    auto head = r.reduced (12, 8).removeFromTop (16);
+    g.setFont (Fonts::ui (14.0f));
+    g.setColour (wellText());
+    if (engine == engAnalog)
+    {
+        static const char* shapes[] = { "Sine", "Triangle", "Saw", "Pulse" };
+        const int sh = juce::jlimit (0, 3, juce::roundToInt (pv ("an_shape") * 3.0f));
+        g.drawText (shapes[sh], head, juce::Justification::topLeft, false);
+    }
+    else
+    {
+        g.drawText ("FM", head, juce::Justification::topLeft, false);
+        g.setFont (Fonts::mono (12.5f));
+        g.setColour (wellDim());
+        g.drawText ("Ratio " + juce::String (pv ("fm_ratio"), 2), r.reduced (12, 8), juce::Justification::bottomRight, false);
+    }
 }
 
 void OscDisplay::paintAdditive (juce::Graphics& g, juce::Rectangle<float> r)
@@ -333,13 +339,15 @@ void OscDisplay::paintAdditive (juce::Graphics& g, juce::Rectangle<float> r)
         const float bx = area.getX() + area.getWidth() * (float) h / (float) np;
         const float w = juce::jmax (2.0f, area.getWidth() / (float) np - 2.0f);
         auto bar = juce::Rectangle<float> (bx, area.getBottom() - v * area.getHeight(), w, v * area.getHeight());
-        juce::ColourGradient cg (t.accent, 0, bar.getY(), t.accent2.withAlpha (0.3f), 0, area.getBottom(), false);
-        g.setGradientFill (cg);
-        g.fillRoundedRectangle (bar, 1.5f);
+        g.setColour (t.accent2.withAlpha (0.25f + 0.65f * v));
+        g.fillRect (bar);
     }
-    g.setFont (Fonts::ui (14.0f, true));
-    g.setColour (t.text.withAlpha (0.8f));
-    g.drawText ("ADDITIVE  |  " + juce::String (np) + " PARTIALS", r.reduced (10, 6).removeFromTop (16), juce::Justification::topLeft, false);
+    g.setFont (Fonts::ui (14.0f));
+    g.setColour (wellText());
+    g.drawText ("Additive", r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft, false);
+    g.setFont (Fonts::mono (12.5f));
+    g.setColour (wellDim());
+    g.drawText (juce::String (np) + " partials", r.reduced (12, 8), juce::Justification::bottomRight, false);
 }
 
 void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
@@ -348,15 +356,14 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
     const int s = (int) pv ("gr_src");
     const GrainSource* src = s == 0 ? proc.engine.getUserSample (o) : proc.engine.grains().get (s);
     const auto& names = GrainSourceBank::sourceNames();
-    g.setFont (Fonts::ui (14.0f, true));
-    g.setColour (t.text.withAlpha (0.8f));
-    g.drawText ("GRANULAR  |  " + names[juce::jlimit (0, names.size() - 1, s)].toUpperCase(), r.reduced (10, 6).removeFromTop (16),
-                juce::Justification::topLeft, false);
+    g.setFont (Fonts::ui (14.0f));
+    g.setColour (wellText());
+    g.drawText (names[juce::jlimit (0, names.size() - 1, s)], r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft, false);
     auto area = r.reduced (14.0f, 26.0f);
     if (src == nullptr || src->length() < 16)
     {
-        g.setColour (t.dim);
-        g.drawText (s == 0 ? "Load a sample (or drop one here)" : "forming...", area, juce::Justification::centred, false);
+        g.setColour (wellDim());
+        g.drawText (s == 0 ? "Load a sample or drop one here" : "Forming", area, juce::Justification::centred, false);
         return;
     }
     if (src != cachedSrc)
@@ -382,7 +389,7 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
     const float sprayW = spray * 0.5f;
     auto sprayR = juce::Rectangle<float> (area.getX() + area.getWidth() * juce::jmax (0.0f, pos - sprayW), area.getY(),
                                           area.getWidth() * (juce::jmin (1.0f, pos + sprayW) - juce::jmax (0.0f, pos - sprayW)), area.getHeight());
-    g.setColour (t.mod.withAlpha (0.12f));
+    g.setColour (t.accent.withAlpha (0.10f));
     g.fillRect (sprayR);
     for (int c = 0; c < cols; ++c)
     {
@@ -394,7 +401,7 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
         g.drawVerticalLine ((int) x, area.getCentreY() - h, area.getCentreY() + h);
     }
     const float px = area.getX() + area.getWidth() * pos;
-    g.setColour (t.text);
+    g.setColour (wellText());
     g.drawLine (px, area.getY(), px, area.getBottom(), 1.5f);
 }
 
@@ -634,42 +641,58 @@ void OscPage::paint (juce::Graphics& g)
     {
         const auto& c = cards[(size_t) i];
         const bool on = value (oscPrefix (i) + "on") > 0.5f;
+        if (i == selected)
+        {
+            // the selected oscillator sits on a raised plate
+            g.setColour (t.light ? juce::Colours::white.withAlpha (0.35f) : t.text.withAlpha (0.035f));
+            g.fillRoundedRectangle (c.r.toFloat(), 9.0f);
+        }
         drawPanel (g, c.r.toFloat(), {}, on);
         if (i == selected)
         {
-            g.setColour (t.accent.withAlpha (0.8f));
-            g.drawRoundedRectangle (c.r.toFloat().reduced (0.5f), 8.0f, 1.6f);
+            g.setColour (t.text.withAlpha (t.light ? 0.30f : 0.22f));
+            g.drawRoundedRectangle (c.r.toFloat().reduced (0.5f), 9.0f, 1.0f);
         }
-        g.setFont (Fonts::title (12.0f));
+        g.setFont (Fonts::ui (14.0f, true));
         g.setColour (on ? t.text : t.dim);
-        g.drawText ("OSC " + juce::String::charToString ((juce::juce_wchar) ('A' + i)), c.r.getX() + 48, c.r.getY() + 4, 100, 24,
+        g.drawText ("Osc " + juce::String::charToString ((juce::juce_wchar) ('A' + i)), c.r.getX() + 48, c.r.getY() + 4, 100, 24,
                     juce::Justification::centredLeft, false);
         drawCaption (g, { c.r.getX() + 10, c.r.getBottom() - 28, 120, 24 }, "OUTPUT");
     }
     const int eng = juce::jlimit (0, 4, (int) value (oscPrefix (selected) + "engine"));
     drawPanel (g, centre.toFloat(), {}, true);
-    g.setFont (Fonts::title (13.0f));
-    g.setColour (t.text);
-    g.drawText ("OSC " + juce::String::charToString ((juce::juce_wchar) ('A' + selected)) + "  " + juce::String (engNames[eng]),
-                centre.getX() + 14, centre.getY() + 6, 220, 24, juce::Justification::centredLeft, false);
+    {
+        const auto f = Fonts::ui (14.0f, true);
+        const juce::String oscName = "Osc " + juce::String::charToString ((juce::juce_wchar) ('A' + selected));
+        g.setFont (f);
+        g.setColour (t.text);
+        g.drawText (oscName, centre.getX() + 13, centre.getY() + 6, 220, 24, juce::Justification::centredLeft, false);
+        g.setColour (t.dim);
+        g.drawText (sentenceCase (engNames[eng]), centre.getX() + 13 + (int) juce::GlyphArrangement::getStringWidth (f, oscName) + 10,
+                    centre.getY() + 6, 220, 24, juce::Justification::centredLeft, false);
+    }
 
     drawPanel (g, subR.toFloat(), {}, value ("sub_on") > 0.5f);
-    g.setFont (Fonts::title (11.0f));
-    g.setColour (t.text);
-    g.drawText ("SUB", subR.getX() + 48, subR.getY() + 4, 60, 24, juce::Justification::centredLeft, false);
+    g.setFont (Fonts::ui (14.0f, true));
+    g.setColour (value ("sub_on") > 0.5f ? t.text : t.dim);
+    g.drawText ("Sub", subR.getX() + 48, subR.getY() + 4, 60, 24, juce::Justification::centredLeft, false);
     drawCaption (g, { subR.getX() + 10, subR.getBottom() - 28, 100, 24 }, "OUTPUT");
     drawPanel (g, noiseR.toFloat(), {}, value ("noise_on") > 0.5f);
-    g.setFont (Fonts::title (11.0f));
-    g.setColour (t.text);
-    g.drawText ("NOISE", noiseR.getX() + 48, noiseR.getY() + 4, 80, 24, juce::Justification::centredLeft, false);
+    g.setFont (Fonts::ui (14.0f, true));
+    g.setColour (value ("noise_on") > 0.5f ? t.text : t.dim);
+    g.drawText ("Noise", noiseR.getX() + 48, noiseR.getY() + 4, 80, 24, juce::Justification::centredLeft, false);
     drawCaption (g, { noiseR.getX() + 10, noiseR.getBottom() - 28, 100, 24 }, "OUTPUT");
 
     // scope
-    drawPanel (g, scopeR.toFloat(), "SCOPE");
+    drawPanel (g, scopeR.toFloat(), "Scope");
     const auto& d = proc.engine.display;
     const int N = EngineDisplay::kScopeSize;
     const int w = d.scopeWrite.load();
-    auto area = scopeR.toFloat().reduced (10.0f, 30.0f).withTrimmedBottom (-20.0f);
+    const auto well = scopeR.toFloat().reduced (10.0f, 10.0f).withTrimmedTop (22.0f);
+    drawWell (g, well, 6.0f);
+    g.setColour (wellGrid());
+    g.drawHorizontalLine ((int) well.getCentreY(), well.getX() + 6.0f, well.getRight() - 6.0f);
+    auto area = well.reduced (8.0f, 10.0f);
     const int span = 1024;
     int start = (w - span - 512 + N) % N;
     for (int k = 0; k < 512; ++k)
@@ -685,10 +708,8 @@ void OscPage::paint (juce::Graphics& g)
         const float y = area.getCentreY() - juce::jlimit (-1.2f, 1.2f, v) * area.getHeight() * 0.42f;
         if (k == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
     }
-    g.setColour (t.accent.withAlpha (0.3f));
-    g.strokePath (p, juce::PathStrokeType (4.0f));
-    g.setColour (t.accent);
-    g.strokePath (p, juce::PathStrokeType (1.4f));
+    g.setColour (t.accent2);
+    g.strokePath (p, juce::PathStrokeType (1.5f));
 }
 
 void OscPage::refresh()
@@ -856,14 +877,13 @@ void FilterPage::paint (juce::Graphics& g)
         const juce::String pre = "filt" + juce::String (i + 1) + "_";
         const bool on = value (pre + "on") > 0.5f;
         drawPanel (g, u.r.toFloat(), {}, on);
-        g.setFont (Fonts::title (12.0f));
+        g.setFont (Fonts::ui (14.0f, true));
         g.setColour (on ? t.text : t.dim);
-        g.drawText ("FILTER " + juce::String (i + 1), u.r.getX() + 52, u.r.getY() + 4, 120, 26, juce::Justification::centredLeft, false);
+        g.drawText ("Filter " + juce::String (i + 1), u.r.getX() + 52, u.r.getY() + 4, 120, 26, juce::Justification::centredLeft, false);
 
         auto gr = u.graph.toFloat();
-        g.setColour (t.bg);
-        g.fillRoundedRectangle (gr, 6.0f);
-        g.setColour (t.outline.withAlpha (0.5f));
+        drawWell (g, gr, 7.0f);
+        g.setColour (wellGrid());
         for (float f : { 100.0f, 1000.0f, 10000.0f })
         {
             const float x = gr.getX() + gr.getWidth() * std::log (f / 20.0f) / std::log (1000.0f);
@@ -886,12 +906,14 @@ void FilterPage::paint (juce::Graphics& g)
         }
         f.lineTo (gr.getRight(), gr.getBottom());
         f.closeSubPath();
-        g.setColour ((on ? t.accent : t.dim).withAlpha (0.14f));
-        g.fillPath (f);
-        g.setColour (on ? t.accent : t.dim);
-        g.strokePath (p, juce::PathStrokeType (2.0f));
-        g.setColour (t.outline);
-        g.drawRoundedRectangle (gr, 6.0f, 1.0f);
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (gr.reduced (1.0f).toNearestInt());
+            g.setColour ((on ? t.accent2 : wellDim()).withAlpha (0.10f));
+            g.fillPath (f);
+            g.setColour (on ? t.accent2 : wellDim());
+            g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     }
     drawPanel (g, routeR.toFloat(), "ROUTING");
     drawCaption (g, { routeR.getX() + 12, routeR.getY() + 30, 160, 16 }, "FILTER LAYOUT");
@@ -948,10 +970,9 @@ void LfoEditor::paint (juce::Graphics& g)
 {
     const auto& t = theme();
     auto r = getLocalBounds().toFloat();
-    g.setColour (t.bg);
-    g.fillRoundedRectangle (r, 6.0f);
+    drawWell (g, r.withTrimmedBottom (1.0f), 7.0f);
     auto in = r.reduced (8.0f);
-    g.setColour (t.outline.withAlpha (0.45f));
+    g.setColour (wellGrid());
     if (grid > 0)
         for (int i = 1; i < grid; ++i)
             g.drawVerticalLine ((int) (in.getX() + in.getWidth() * (float) i / (float) grid), in.getY(), in.getBottom());
@@ -979,27 +1000,25 @@ void LfoEditor::paint (juce::Graphics& g)
     }
     f.lineTo (in.getRight(), in.getBottom());
     f.closeSubPath();
-    g.setColour (t.mod.withAlpha (0.13f));
+    g.setColour (t.accent2.withAlpha (0.10f));
     g.fillPath (f);
-    g.setColour (t.mod);
-    g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (t.accent2);
+    g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     for (size_t i = 0; i < pts.size(); ++i)
     {
         const auto s = toScreen (pts[i].x, pts[i].y);
-        g.setColour ((int) i == drag ? t.text : t.mod.brighter (0.3f));
-        g.fillEllipse (s.x - 4.5f, s.y - 4.5f, 9.0f, 9.0f);
+        g.setColour ((int) i == drag ? t.accent : wellText());
+        g.fillEllipse (s.x - 4.0f, s.y - 4.0f, 8.0f, 8.0f);
         g.setColour (t.bg);
-        g.fillEllipse (s.x - 2.0f, s.y - 2.0f, 4.0f, 4.0f);
+        g.fillEllipse (s.x - 1.75f, s.y - 1.75f, 3.5f, 3.5f);
     }
     // playhead
     const float px = in.getX() + phase * in.getWidth();
-    g.setColour (t.text.withAlpha (0.5f));
+    g.setColour (wellText().withAlpha (0.35f));
     g.drawVerticalLine ((int) px, in.getY(), in.getBottom());
     const float lv = proc.engine.display.lfoValue[(size_t) lfo].load();
-    g.setColour (t.text);
-    g.fillEllipse (px - 4.0f, in.getBottom() - lv * in.getHeight() - 4.0f, 8.0f, 8.0f);
-    g.setColour (t.outline);
-    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+    g.setColour (t.accent);
+    g.fillEllipse (px - 3.5f, in.getBottom() - lv * in.getHeight() - 3.5f, 7.0f, 7.0f);
 }
 
 void LfoEditor::mouseDown (const juce::MouseEvent& e)
@@ -1087,7 +1106,8 @@ ModPage::ModPage (PlanetsProcessor& p) : Page (p)
 {
     for (int i = 0; i < 4; ++i)
     {
-        auto* b = envTabs.add (new juce::TextButton ("ENV " + juce::String (i + 1)));
+        auto* b = envTabs.add (new juce::TextButton ("Env " + juce::String (i + 1)));
+        setButtonStyle (*b, ButtonStyle::led);
         b->setClickingTogglesState (false);
         b->onClick = [this, i] { selectEnv (i); };
         addAndMakeVisible (b);
@@ -1104,6 +1124,7 @@ ModPage::ModPage (PlanetsProcessor& p) : Page (p)
     for (int i = 0; i < 8; ++i)
     {
         auto* b = lfoTabs.add (new juce::TextButton ("LFO " + juce::String (i + 1)));
+        setButtonStyle (*b, ButtonStyle::led);
         b->onClick = [this, i] { selectLfo (i); };
         addAndMakeVisible (b);
         const juce::String pre = "lfo" + juce::String (i + 1) + "_";
@@ -1122,7 +1143,7 @@ ModPage::ModPage (PlanetsProcessor& p) : Page (p)
     editor = std::make_unique<LfoEditor> (p);
     addAndMakeVisible (*editor);
     shapeLib.addItemList (LfoShapes::libraryNames(), 1);
-    shapeLib.setTextWhenNothingSelected ("SHAPE LIBRARY");
+    shapeLib.setTextWhenNothingSelected ("Shape library");
     shapeLib.onChange = [this]
     {
         const int id = shapeLib.getSelectedId();
@@ -1273,14 +1294,14 @@ void ModPage::resized()
 void ModPage::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    drawPanel (g, envR.toFloat(), "ENVELOPES");
-    drawPanel (g, lfoR.toFloat(), "LFOS");
-    drawPanel (g, orbR.toFloat(), "ORBITS", true, t.accent2);
-    g.setFont (Fonts::ui (12.0f, true));
+    drawPanel (g, envR.toFloat(), "Envelopes");
+    drawPanel (g, lfoR.toFloat(), "LFOs");
+    drawPanel (g, orbR.toFloat(), "Orbits");
+    g.setFont (Fonts::ui (13.0f));
     g.setColour (t.dim);
-    g.drawText ("ENV 1 SHAPES THE AMPLITUDE", envR.reduced (10, 4).removeFromTop (22), juce::Justification::centredRight, false);
-    g.drawText ("DOUBLE-CLICK: ADD/REMOVE POINT   DRAG LINE: CURVE", lfoR.reduced (10, 4).removeFromTop (22), juce::Justification::centredRight, false);
-    g.drawText ("MOONS AS MODULATORS", orbR.reduced (10, 4).removeFromTop (22), juce::Justification::centredRight, false);
+    g.drawText ("Env 1 shapes the amplitude", envR.reduced (13, 0).removeFromTop (27), juce::Justification::centredRight, false);
+    g.drawText ("Double-click adds or removes a point; drag a line to bend it", lfoR.reduced (13, 0).removeFromTop (27),
+                juce::Justification::centredRight, false);
 
     // envelope graph
     {
@@ -1289,8 +1310,7 @@ void ModPage::paint (juce::Graphics& g)
         const float su = value (pre + "sustain"), re = value (pre + "release");
         const float ac = value (pre + "acurve"), dc = value (pre + "dcurve"), rc = value (pre + "rcurve");
         auto gr = envGraph.toFloat();
-        g.setColour (t.bg);
-        g.fillRoundedRectangle (gr, 6.0f);
+        drawWell (g, gr, 7.0f);
         auto in = gr.reduced (8.0f, 10.0f);
         const auto tw = [] (float s) { return std::sqrt (juce::jmax (0.0f, s)) + 0.04f; };
         const float wDl = dl > 0.0f ? tw (dl) : 0.0f, wAt = tw (at), wHo = ho > 0.0f ? tw (ho) : 0.0f, wDe = tw (de), wSu = 0.5f, wRe = tw (re);
@@ -1327,15 +1347,13 @@ void ModPage::paint (juce::Graphics& g)
         f.lineTo (in.getRight(), in.getBottom());
         f.lineTo (in.getX(), in.getBottom());
         f.closeSubPath();
-        g.setColour (t.accent.withAlpha (0.14f));
+        g.setColour (t.accent2.withAlpha (0.10f));
         g.fillPath (f);
-        g.setColour (t.accent);
-        g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (t.accent2);
+        g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         const float lv = proc.engine.display.envValue[(size_t) env].load();
-        g.setColour (t.text.withAlpha (0.6f));
+        g.setColour (t.accent.withAlpha (0.8f));
         g.drawHorizontalLine ((int) Y (lv), in.getX(), in.getRight());
-        g.setColour (t.outline);
-        g.drawRoundedRectangle (gr, 6.0f, 1.0f);
     }
 
     // orbit diagrams
@@ -1343,8 +1361,12 @@ void ModPage::paint (juce::Graphics& g)
     {
         const juce::String pre = "orb" + juce::String (i + 1) + "_";
         auto v = orbView[(size_t) i].toFloat();
+        g.setColour (juce::Colours::white.withAlpha (t.light ? 0.6f : 0.05f));
+        g.fillEllipse (v.translated (0.0f, 1.0f));
         g.setColour (t.bg);
         g.fillEllipse (v);
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.drawEllipse (v.reduced (0.5f), 1.0f);
         const float e = value (pre + "ecc"), incl = value (pre + "tilt") * 1.5707963f, size = value (pre + "size");
         const float sc = v.getWidth() * 0.5f / (1.0f + e) * 0.92f;
         const auto c = v.getCentre().translated (e * sc * 0.5f, 0.0f);
@@ -1355,7 +1377,7 @@ void ModPage::paint (juce::Graphics& g)
             const float x = (std::cos (E) - e) * sc, y = std::sqrt (1.0f - e * e) * std::sin (E) * std::sin (incl) * sc;
             if (k == 0) orbit.startNewSubPath (c.x + x, c.y - y); else orbit.lineTo (c.x + x, c.y - y);
         }
-        g.setColour (t.accent2.withAlpha (0.4f));
+        g.setColour (t.accent2.withAlpha (0.35f));
         g.strokePath (orbit, juce::PathStrokeType (1.0f));
         const float mx = c.x + ox[(size_t) i] * sc, my = c.y - oy[(size_t) i] * sc;
         const float pr = juce::jmax (3.0f, size * sc);
@@ -1366,20 +1388,20 @@ void ModPage::paint (juce::Graphics& g)
         };
         if (oz[(size_t) i] <= 0.0f) drawMoon();
         const float ecl = proc.engine.display.orbEclipse[(size_t) i].load();
-        juce::ColourGradient pg (t.text.withAlpha (0.9f), c.x - pr * 0.4f, c.y - pr * 0.4f, t.accent.darker (0.6f), c.x + pr, c.y + pr, true);
+        juce::ColourGradient pg (wellText(), c.x - pr * 0.4f, c.y - pr * 0.4f, wellText().withMultipliedBrightness (0.25f), c.x + pr, c.y + pr, true);
         g.setGradientFill (pg);
         g.fillEllipse (c.x - pr, c.y - pr, pr * 2.0f, pr * 2.0f);
         if (ecl > 0.01f)
         {
-            g.setColour (t.mod.withAlpha (0.6f * ecl));
-            g.drawEllipse (c.x - pr - 3.0f, c.y - pr - 3.0f, pr * 2.0f + 6.0f, pr * 2.0f + 6.0f, 2.0f);
+            g.setColour (t.accent.withAlpha (0.7f * ecl));
+            g.drawEllipse (c.x - pr - 3.0f, c.y - pr - 3.0f, pr * 2.0f + 6.0f, pr * 2.0f + 6.0f, 1.5f);
         }
         if (oz[(size_t) i] > 0.0f) drawMoon();
         g.setColour (t.dim);
-        g.setFont (Fonts::ui (12.0f, true));
-        g.drawText ("ORB " + juce::String (i + 1), v.toNearestInt().removeFromTop (14), juce::Justification::centredLeft, false);
+        g.setFont (Fonts::ui (13.0f));
+        g.drawText ("Orb " + juce::String (i + 1), v.toNearestInt().removeFromTop (14), juce::Justification::centredLeft, false);
     }
-    drawCaption (g, { orbR.getX() + 84, orbR.getBottom() - 74, 200, 16 }, "ORBITAL RESONANCE");
+    drawCaption (g, { orbR.getX() + 84, orbR.getBottom() - 74, 200, 16 }, "Orbital resonance");
 }
 
 void ModPage::refresh()
@@ -1443,10 +1465,13 @@ void MatrixPage::Row::resized()
 void MatrixPage::Row::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    g.setColour ((slot % 2) ? t.panel.brighter (0.03f) : t.panel);
-    g.fillRect (getLocalBounds());
+    if (slot % 2)
+    {
+        g.setColour (t.text.withAlpha (t.light ? 0.04f : 0.025f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f, 1.0f), 5.0f);
+    }
     g.setColour (t.dim);
-    g.setFont (Fonts::ui (13.0f, true));
+    g.setFont (Fonts::mono (12.5f));
     g.drawText (juce::String (slot + 1), 4, 0, 26, getHeight(), juce::Justification::centred, false);
 }
 
@@ -1485,7 +1510,7 @@ MatrixPage::MatrixPage (PlanetsProcessor& p) : Page (p)
             r->addAndMakeVisible (*s);
         }
         r->curve.setTooltip ("Response curve of the source");
-        r->bipolar.setButtonText ("BI");
+        r->bipolar.setButtonText ("Bi");
         r->bipolar.setTooltip ("Bipolar: the source swings both ways around the knob position");
         r->bipolar.onClick = [this, i] { pushRow (i); };
         r->addAndMakeVisible (r->bipolar);
@@ -1511,20 +1536,20 @@ void MatrixPage::resized()
 void MatrixPage::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (8, 6);
-    drawPanel (g, r.toFloat(), "MODULATION MATRIX");
+    drawPanel (g, r.toFloat(), "Modulation matrix");
     auto h = r.reduced (6, 0).withTrimmedTop (30).withHeight (20);
     h.removeFromLeft (38);
-    drawCaption (g, h.removeFromLeft (136), "SOURCE");
-    drawCaption (g, h.removeFromLeft (136), "VIA");
-    drawCaption (g, h.removeFromLeft (280), "DESTINATION");
-    drawCaption (g, h.removeFromLeft (200), "AMOUNT");
+    drawCaption (g, h.removeFromLeft (136), "Source");
+    drawCaption (g, h.removeFromLeft (136), "Via");
+    drawCaption (g, h.removeFromLeft (280), "Destination");
+    drawCaption (g, h.removeFromLeft (200), "Amount");
     {
         const int right = view.getX() + list.getWidth() - 4;
         const int biX = right - 26 - 8 - 58, curveX = biX - 8 - 150;
-        drawCaption (g, { curveX, h.getY(), 150, h.getHeight() }, "CURVE");
-        drawCaption (g, { biX, h.getY(), 58, h.getHeight() }, "BIPOLAR");
+        drawCaption (g, { curveX, h.getY(), 150, h.getHeight() }, "Curve");
+        drawCaption (g, { biX, h.getY(), 58, h.getHeight() }, "Bipolar");
     }
-    g.setFont (Fonts::ui (13.0f, true));
+    g.setFont (Fonts::ui (13.0f));
     g.setColour (theme().dim);
     g.drawText ("Drag any source from the bottom bar onto a knob, or pick one here", r.reduced (14, 6).removeFromTop (22).withTrimmedRight (130),
                 juce::Justification::centredRight, false);
@@ -1608,9 +1633,9 @@ void FxPage::FxPanel::paint (juce::Graphics& g)
 {
     const auto& t = theme();
     drawPanel (g, getLocalBounds().toFloat().reduced (0.0f, 3.0f), {}, true);
-    g.setFont (Fonts::title (12.0f));
+    g.setFont (Fonts::ui (14.0f, true));
     g.setColour (t.text);
-    g.drawText (ParamRegistry::fxNames()[fx], 50, 7, 200, 22, juce::Justification::centredLeft, false);
+    g.drawText (sentenceCase (ParamRegistry::fxNames()[fx]), 50, 7, 200, 22, juce::Justification::centredLeft, false);
 }
 
 void FxPage::FxPanel::resized()
@@ -1651,7 +1676,7 @@ FxPage::FxPage (PlanetsProcessor& p) : Page (p)
             const auto& d = reg.def (fi.p[(size_t) k]);
             const juce::String lbl = d.name.fromFirstOccurrenceOf (" ", false, false);
             if (d.kind == PKind::Choice) panel->controls.add (&addChoice (*panel, d.id));
-            else if (d.kind == PKind::Bool) panel->controls.add (&addSwitch (*panel, d.id, lbl.toUpperCase()));
+            else if (d.kind == PKind::Bool) panel->controls.add (&addSwitch (*panel, d.id, lbl));
             else panel->controls.add (&addKnob (*panel, d.id, lbl));
         }
         if (fi.mix >= 0) panel->controls.add (&addKnob (*panel, reg.def (fi.mix).id, "Mix"));
@@ -1705,7 +1730,7 @@ void FxPage::layoutRack()
 void FxPage::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    drawPanel (g, listR.toFloat(), "FX CHAIN");
+    drawPanel (g, listR.toFloat(), "FX chain");
     const auto order = proc.engine.fx.getOrder();
     for (int pos = 0; pos < kNumFx; ++pos)
     {
@@ -1718,29 +1743,25 @@ void FxPage::paint (juce::Graphics& g)
         }
         if (pos == dragFrom)
         {
-            g.setColour (t.accent.withAlpha (0.12f));
-            g.fillRoundedRectangle (r.toFloat(), 4.0f);
+            g.setColour (t.text.withAlpha (0.07f));
+            g.fillRoundedRectangle (r.toFloat(), 5.0f);
         }
         g.setColour (t.dim);
         for (int k = 0; k < 3; ++k)
-            g.fillRect (r.getX() + 4, r.getCentreY() - 4 + k * 3, 10, 1);
+            g.fillRect (r.getX() + 4, r.getCentreY() - 3 + k * 3, 10, 1);
         const bool on = lastOn[(size_t) f];
         g.setColour (on ? t.text : t.dim);
-        g.setFont (Fonts::ui (15.0f, on));
-        g.drawText (ParamRegistry::fxNames()[f], r.withTrimmedLeft (64), juce::Justification::centredLeft, false);
+        g.setFont (Fonts::ui (15.0f));
+        g.drawText (sentenceCase (ParamRegistry::fxNames()[f]), r.withTrimmedLeft (64), juce::Justification::centredLeft, false);
         const float act = juce::jlimit (0.0f, 1.0f, proc.engine.fx.activity[(size_t) f].load() * 2.0f);
-        auto m = r.removeFromRight (40).reduced (4, r.getHeight() / 2 - 2).toFloat();
-        g.setColour (t.bg);
-        g.fillRoundedRectangle (m, 2.0f);
-        g.setColour (t.accent);
-        g.fillRoundedRectangle (m.withWidth (m.getWidth() * act), 2.0f);
+        drawLed (g, { (float) r.getRight() - 12.0f, (float) r.getCentreY() }, 2.5f, on ? act : 0.0f);
     }
     const int used = rack.getHeight() <= 10 ? 0 : rack.getHeight();
     if (rackR.getHeight() - used > 60)
     {
         g.setColour (t.dim);
-        g.setFont (Fonts::ui (17.0f, true));
-        g.drawText ("Switch effects on in the chain.  Drag the handles to change the order.",
+        g.setFont (Fonts::ui (15.0f));
+        g.drawText ("Switch effects on in the chain; drag the handles to change the order",
                     rackR.withTrimmedTop (used), juce::Justification::centred, false);
     }
 }
@@ -1871,10 +1892,10 @@ void GlobalPage::resized()
 void GlobalPage::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    drawPanel (g, arpR.toFloat(), "ARPEGGIATOR");
-    drawPanel (g, voiceR.toFloat(), "VOICE");
-    drawPanel (g, masterR.toFloat(), "MASTER + MACROS");
-    drawPanel (g, scopeR.toFloat(), "OUTPUT");
+    drawPanel (g, arpR.toFloat(), "Arpeggiator");
+    drawPanel (g, voiceR.toFloat(), "Voice");
+    drawPanel (g, masterR.toFloat(), "Master and macros");
+    drawPanel (g, scopeR.toFloat(), "Output");
 
     // arp step preview: gate length and swing
     {
@@ -1888,13 +1909,17 @@ void GlobalPage::paint (juce::Graphics& g)
             const float off = (s % 2 == 1) ? swing * sw * 0.5f : 0.0f;
             const float h = a.getHeight() * (0.45f + 0.5f * (float) ((s * 7) % 5) / 4.0f);
             auto b = juce::Rectangle<float> (a.getX() + (float) s * sw + off, a.getBottom() - h, juce::jmax (2.0f, sw * gate - 2.0f), h);
-            g.setColour ((on ? t.accent : t.dim).withAlpha (0.25f + 0.6f * (float) ((s * 7) % 5) / 4.0f));
+            g.setColour ((on ? t.text : t.dim).withAlpha (0.18f + 0.6f * (float) ((s * 7) % 5) / 4.0f));
             g.fillRoundedRectangle (b, 2.0f);
         }
     }
     // scope + meters
     const auto& d = proc.engine.display;
-    auto area = scopeR.toFloat().reduced (14.0f, 34.0f);
+    const auto well = scopeR.toFloat().reduced (12.0f, 12.0f).withTrimmedTop (22.0f).withTrimmedBottom (22.0f);
+    drawWell (g, well, 7.0f);
+    g.setColour (wellGrid());
+    g.drawHorizontalLine ((int) well.getCentreY(), well.getX() + 6.0f, well.getRight() - 6.0f);
+    auto area = well.reduced (10.0f, 12.0f);
     const int N = EngineDisplay::kScopeSize;
     const int w = d.scopeWrite.load();
     juce::Path p;
@@ -1906,13 +1931,12 @@ void GlobalPage::paint (juce::Graphics& g)
         const float y = area.getCentreY() - juce::jlimit (-1.2f, 1.2f, v) * area.getHeight() * 0.45f;
         if (k == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
     }
-    g.setColour (t.accent.withAlpha (0.25f));
-    g.strokePath (p, juce::PathStrokeType (4.0f));
-    g.setColour (t.accent);
-    g.strokePath (p, juce::PathStrokeType (1.3f));
+    g.setColour (t.accent2);
+    g.strokePath (p, juce::PathStrokeType (1.4f));
     g.setColour (t.dim);
-    g.setFont (Fonts::ui (13.0f, true));
-    g.drawText (juce::String (d.voices.load()) + " VOICES", scopeR.reduced (12, 8).removeFromBottom (18), juce::Justification::centredLeft, false);
+    g.setFont (Fonts::ui (13.0f));
+    const int nv = d.voices.load();
+    g.drawText (juce::String (nv) + (nv == 1 ? " voice" : " voices"), scopeR.reduced (13, 8).removeFromBottom (18), juce::Justification::centredLeft, false);
 }
 
 void GlobalPage::refresh()

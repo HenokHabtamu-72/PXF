@@ -8,21 +8,21 @@ namespace planets
 namespace
 {
 constexpr int W = PlanetsEditor::kWidth, H = PlanetsEditor::kHeight;
-constexpr int kHeaderH = 56, kMacroH = 70, kStripH = 30, kKeysH = 96;
+constexpr int kHeaderH = 56, kMacroH = 76, kStripH = 28, kKeysH = 92;
 constexpr int kContentY = kHeaderH;
 constexpr int kContentH = H - kHeaderH - kMacroH - kStripH - kKeysH;
 constexpr int kNumTabs = 6;
-const char* const kTabNames[kNumTabs] = { "OSC", "FILTER", "MOD", "MATRIX", "FX", "GLOBAL" };
+const char* const kTabNames[kNumTabs] = { "Osc", "Filter", "Mod", "Matrix", "FX", "Global" };
 
 // --------------------------------------------------------------------------------------------
-/** Keyboard drawn in the instance's palette (kept in its own colour ids, so other instances don't leak in). */
+/** A keybed: ivory and ebony keys with a visible front lip; held keys take the accent. */
 class Keys : public juce::MidiKeyboardComponent
 {
 public:
     explicit Keys (juce::MidiKeyboardState& s) : MidiKeyboardComponent (s, horizontalKeyboard)
     {
         setScrollButtonWidth (16);
-        setBlackNoteLengthProportion (0.62f);
+        setBlackNoteLengthProportion (0.63f);
         setOctaveForMiddleC (5);
         setKeyPressBaseOctave (5);
         setAvailableRange (12, 120);
@@ -30,59 +30,70 @@ public:
 
     void style (const Theme& t)
     {
-        setColour (whiteNoteColourId, juce::Colour (0xffe8eaf0).interpolatedWith (t.text, 0.35f));
-        setColour (blackNoteColourId, t.bg.brighter (0.06f));
-        setColour (keySeparatorLineColourId, t.outline);
-        setColour (mouseOverKeyOverlayColourId, t.accent.withAlpha (0.25f));
+        setColour (whiteNoteColourId, juce::Colour (0xff0c0c0d));
+        setColour (blackNoteColourId, juce::Colour (0xff1a1a1c));
+        setColour (keySeparatorLineColourId, juce::Colour (0xff0c0c0d));
+        setColour (mouseOverKeyOverlayColourId, juce::Colours::black.withAlpha (0.05f));
         setColour (keyDownOverlayColourId, t.accent);
-        setColour (textLabelColourId, t.dim);
-        setColour (shadowColourId, juce::Colours::black.withAlpha (0.3f));
-        setColour (upDownButtonBackgroundColourId, t.panel);
-        setColour (upDownButtonArrowColourId, t.accent);
+        setColour (textLabelColourId, juce::Colour (0xff8f8b84));
+        setColour (shadowColourId, juce::Colours::transparentBlack);
+        setColour (upDownButtonBackgroundColourId, t.frame);
+        setColour (upDownButtonArrowColourId, t.dim);
         repaint();
     }
 
     void drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> a, bool down, bool over, juce::Colour, juce::Colour) override
     {
-        auto r = a.reduced (0.6f, 0.0f);
+        const auto r = a.withTrimmedLeft (0.5f).withTrimmedRight (0.5f);
+        auto ivory = juce::Colour (0xfff2f0ea);
+        if (down) ivory = ivory.darker (0.05f).interpolatedWith (findColour (keyDownOverlayColourId), 0.30f);
+        else if (over) ivory = ivory.darker (0.03f);
         juce::Path p;
-        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 3.0f, 3.0f, false, false, true, true);
-        auto base = findColour (whiteNoteColourId);
-        if (down) base = findColour (keyDownOverlayColourId).interpolatedWith (base, 0.25f);
-        juce::ColourGradient cg (base.darker (0.12f), r.getX(), r.getY(), base, r.getX(), r.getY() + r.getHeight() * 0.25f, false);
+        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight() - 1.0f, 3.0f, 3.0f, false, false, true, true);
+        juce::ColourGradient cg (ivory.darker (0.35f), 0.0f, r.getY(), ivory, 0.0f, r.getY() + juce::jmin (14.0f, r.getHeight() * 0.2f), false);
         g.setGradientFill (cg);
         g.fillPath (p);
-        if (over && ! down)
-        {
-            g.setColour (findColour (mouseOverKeyOverlayColourId));
-            g.fillPath (p);
-        }
+        // the front lip of the key (shrinks when the key goes down)
+        const float lip = down ? 2.0f : 6.0f;
+        auto front = r.withTrimmedBottom (1.0f).removeFromBottom (lip);
+        g.setColour (ivory.darker (0.14f));
+        g.fillRect (front.reduced (1.0f, 0.0f).withTrimmedBottom (1.5f));
+        g.setColour (ivory.darker (0.30f));
+        g.fillRect (front.getX() + 1.0f, front.getY(), front.getWidth() - 2.0f, 1.0f);
         if (note % 12 == 0)
         {
-            g.setColour (down ? base.contrasting (0.6f) : findColour (textLabelColourId));
-            g.setFont (Fonts::ui (11.0f, true));
-            g.drawText (getWhiteNoteText (note), r.removeFromBottom (14.0f), juce::Justification::centred, false);
+            g.setColour (findColour (textLabelColourId));
+            g.setFont (Fonts::ui (11.5f));
+            g.drawText (getWhiteNoteText (note), r.withTrimmedBottom (lip + 2.0f).removeFromBottom (14.0f), juce::Justification::centred, false);
         }
     }
 
     void drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> a, bool down, bool over, juce::Colour) override
     {
-        auto r = a.reduced (1.0f, 0.0f);
-        auto base = findColour (blackNoteColourId);
-        if (down) base = findColour (keyDownOverlayColourId);
-        else if (over) base = base.brighter (0.25f);
+        const auto r = a.reduced (1.0f, 0.0f);
+        auto ebony = findColour (blackNoteColourId);
+        if (down) ebony = ebony.interpolatedWith (findColour (keyDownOverlayColourId), 0.55f);
+        else if (over) ebony = ebony.brighter (0.12f);
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.fillRoundedRectangle (r.translated (1.5f, 1.0f), 2.5f);
         juce::Path p;
         p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 2.5f, 2.5f, false, false, true, true);
-        juce::ColourGradient cg (base.brighter (0.25f), r.getX(), r.getY(), base.darker (0.3f), r.getX(), r.getBottom(), false);
-        g.setGradientFill (cg);
+        g.setColour (ebony.darker (0.3f));
         g.fillPath (p);
-        g.setColour (juce::Colours::white.withAlpha (down ? 0.25f : 0.08f));
-        g.fillRect (r.reduced (r.getWidth() * 0.22f, 0.0f).removeFromBottom (r.getHeight() * 0.12f).translated (0.0f, -2.0f));
+        const float lip = down ? 3.0f : 7.0f;
+        auto top = r.reduced (1.5f, 0.0f).withTrimmedBottom (lip + 1.0f);
+        juce::ColourGradient tg (ebony.brighter (0.12f), 0.0f, top.getY(), ebony, 0.0f, top.getBottom(), false);
+        g.setGradientFill (tg);
+        g.fillRect (top);
+        auto front = r.reduced (1.5f, 0.0f).removeFromBottom (lip + 1.0f).withTrimmedBottom (1.0f);
+        juce::ColourGradient fg (ebony.brighter (0.45f), 0.0f, front.getY(), ebony.brighter (0.1f), 0.0f, front.getBottom(), false);
+        g.setGradientFill (fg);
+        g.fillRoundedRectangle (front, 1.5f);
     }
 };
 
 // --------------------------------------------------------------------------------------------
-/** The preset name in the header: click to open the browser. */
+/** The preset read-out in the header: a display window; click to open the browser. */
 class PresetButton : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -94,29 +105,32 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto& t = theme();
-        auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (t.bg.brighter (isMouseOver() ? 0.09f : 0.04f));
-        g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (isMouseOver() ? t.accent : t.outline);
-        g.drawRoundedRectangle (r, 6.0f, 1.0f);
-        auto a = getLocalBounds().reduced (12, 5);
-        auto arrow = a.removeFromRight (14).toFloat();
-        juce::Path tri;
-        tri.addTriangle (arrow.getCentreX() - 4.0f, arrow.getCentreY() - 2.0f, arrow.getCentreX() + 4.0f, arrow.getCentreY() - 2.0f,
-                         arrow.getCentreX(), arrow.getCentreY() + 3.0f);
-        g.setColour (t.accent);
-        g.fillPath (tri);
-        g.setColour (t.text);
-        g.setFont (Fonts::ui (19.0f, true));
-        g.drawFittedText (proc.currentPresetName, a.removeFromTop (20), juce::Justification::centredLeft, 1, 0.8f);
-        g.setColour (t.dim);
-        g.setFont (Fonts::ui (12.5f, true));
-        juce::String sub = proc.currentPresetCategory.toUpperCase() + "   /   "
-                         + juce::String (planetInfo (proc.planetIndex.load()).name).toUpperCase();
+        auto r = getLocalBounds().toFloat();
+        drawWell (g, r.withTrimmedBottom (1.0f), 7.0f);
+        if (isMouseOver())
+        {
+            g.setColour (wellText().withAlpha (0.05f));
+            g.fillRoundedRectangle (r.withTrimmedBottom (1.0f).reduced (1.0f), 7.0f);
+        }
+        auto a = getLocalBounds().reduced (13, 6);
+        auto top = a.removeFromTop (a.getHeight() / 2 + 1);
+        g.setColour (wellText());
+        g.setFont (Fonts::ui (18.0f, true));
+        g.drawFittedText (proc.currentPresetName, top, juce::Justification::centredLeft, 1, 0.8f);
+
+        g.setFont (Fonts::ui (13.5f));
+        g.setColour (wellDim());
+        const auto cat = proc.currentPresetCategory;
+        const auto world = juce::String (planetInfo (proc.planetIndex.load()).name);
+        g.drawText (cat, a, juce::Justification::centredLeft, false);
+        const float cw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), cat);
+        g.drawText (world, a.withTrimmedLeft ((int) cw + 14), juce::Justification::centredLeft, false);
         if (proc.currentFactoryIndex >= 0)
-            sub += "   /   " + juce::String (proc.currentFactoryIndex + 1) + " OF " + juce::String ((int) PresetLibrary::factory().size());
-        g.drawText (sub, a, juce::Justification::centredLeft, false);
+        {
+            g.setFont (Fonts::mono (12.5f));
+            g.drawText (juce::String (proc.currentFactoryIndex + 1) + "/" + juce::String ((int) PresetLibrary::factory().size()),
+                        a, juce::Justification::centredRight, false);
+        }
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -130,26 +144,6 @@ public:
 
 private:
     PlanetsProcessor& proc;
-};
-
-/** Three-line menu icon. */
-class MenuButton : public juce::Button
-{
-public:
-    MenuButton() : juce::Button ("menu") { setTooltip ("Menu: themes, window size, init"); }
-    void paintButton (juce::Graphics& g, bool over, bool down) override
-    {
-        const auto& t = theme();
-        auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (t.panel.brighter (over ? 0.15f : 0.07f).darker (down ? 0.1f : 0.0f));
-        g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (t.outline);
-        g.drawRoundedRectangle (r, 5.0f, 1.0f);
-        g.setColour (over ? t.accent : t.text);
-        const float cx = r.getCentreX(), cy = r.getCentreY();
-        for (int i = -1; i <= 1; ++i)
-            g.fillRoundedRectangle (cx - 8.0f, cy + (float) i * 5.0f - 1.0f, 16.0f, 2.0f, 1.0f);
-    }
 };
 } // namespace
 
@@ -165,6 +159,7 @@ public:
         for (auto* b : { &synthBtn, &cosmosBtn })
         {
             addAndMakeVisible (b);
+            setButtonStyle (*b, ButtonStyle::segment);
             b->setConnectedEdges (b == &synthBtn ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
         }
         synthBtn.setTooltip ("Sound design");
@@ -174,6 +169,7 @@ public:
         for (int i = 0; i < kNumTabs; ++i)
         {
             auto* b = tabs.add (new juce::TextButton (kTabNames[i]));
+            setButtonStyle (*b, ButtonStyle::tab);
             b->onClick = [this, i] { setCosmos (false); setTab (i); };
             addAndMakeVisible (b);
         }
@@ -186,6 +182,8 @@ public:
         addAndMakeVisible (presetBtn);
         presetBtn.onClick = [this] { openBrowser (! browser->isVisible()); };
         addAndMakeVisible (menuBtn);
+        setButtonStyle (menuBtn, ButtonStyle::icon);
+        menuBtn.setTooltip ("Menu: themes, window size, init");
         menuBtn.onClick = [this] { showMenu(); };
 
         // pages
@@ -208,12 +206,15 @@ public:
         {
             macroKnobs[(size_t) i] = std::make_unique<Knob> (proc, "macro" + juce::String (i + 1));
             macroKnobs[(size_t) i]->label = {};
+            macroKnobs[(size_t) i]->captionHeight = 0.0f;
+            macroKnobs[(size_t) i]->numerals = true;
             addAndMakeVisible (*macroKnobs[(size_t) i]);
             macroChips[(size_t) i] = std::make_unique<ModChip> (proc, msMacro1 + i);
             addAndMakeVisible (*macroChips[(size_t) i]);
             auto& lb = macroLabels[(size_t) i];
             lb.setEditable (false, true, false);
-            lb.setFont (Fonts::ui (15.0f, true));
+            lb.setFont (Fonts::ui (16.0f));
+            lb.setBorderSize ({ 1, 2, 1, 2 });
             lb.setJustificationType (juce::Justification::centredLeft);
             lb.setTooltip ("Double-click to rename");
             lb.onTextChange = [this, i] { proc.setMacroName (i, macroLabels[(size_t) i].getText()); };
@@ -251,56 +252,54 @@ public:
     {
         if (shownTheme >= 0) setCurrentTheme (shownTheme);
         const auto& t = theme();
-        g.fillAll (t.bg);
+        const float w = (float) W;
 
-        // header
-        juce::ColourGradient hg (t.panel.brighter (0.05f), 0.0f, 0.0f, t.panel.darker (0.2f), 0.0f, (float) kHeaderH, false);
-        g.setGradientFill (hg);
-        g.fillRect (0, 0, W, kHeaderH);
-        juce::ColourGradient line (t.accent.withAlpha (0.0f), 0.0f, 0.0f, t.accent.withAlpha (0.0f), (float) W, 0.0f, false);
-        line.addColour (0.25, t.accent.withAlpha (0.8f));
-        line.addColour (0.6, t.accent2.withAlpha (0.5f));
-        g.setGradientFill (line);
-        g.fillRect (0, kHeaderH - 1, W, 1);
+        // the panel, lit from above
+        fillPanel (g, { 0.0f, 0.0f, w, (float) H });
+        juce::ColourGradient light (juce::Colours::white.withAlpha (t.light ? 0.10f : 0.025f), 0.0f, (float) kHeaderH,
+                                    juce::Colours::black.withAlpha (t.light ? 0.05f : 0.10f), 0.0f, (float) H, false);
+        g.setGradientFill (light);
+        g.fillRect (0.0f, 0.0f, w, (float) H);
+
+        // header and keybed in the frame material
+        fillPanel (g, { 0.0f, 0.0f, w, (float) kHeaderH }, 0.0f, t.frame);
+        const int keyY = H - kKeysH;
+        fillPanel (g, { 0.0f, (float) keyY, w, (float) kKeysH }, 0.0f, t.frame);
+        drawGroove (g, 0.0f, w, (float) kHeaderH - 1.0f);
+        drawGroove (g, 0.0f, w, (float) (kContentY + kContentH));
+        drawGroove (g, 0.0f, w, (float) keyY - 1.0f);
 
         mini.draw (g, miniR.getCentre().toFloat(), miniTime, 0.3f);
         g.setColour (t.text);
-        g.setFont (Fonts::title (19.0f));
-        g.drawText ("PLANETS", 62, 9, 150, 24, juce::Justification::centredLeft, false);
-        g.setColour (t.accent);
-        g.setFont (Fonts::ui (11.5f, true));
-        g.drawText ("ORBITAL SYNTHESIZER", 63, 32, 150, 14, juce::Justification::centredLeft, false);
+        g.setFont (Fonts::title (20.0f));
+        g.drawText ("Planets", 62, 14, 120, 28, juce::Justification::centredLeft, false);
 
-        // performance area
+        // macro row: hairlines between the eight macros
         const int by = kContentY + kContentH;
-        juce::ColourGradient bg (t.panel.darker (0.05f), 0.0f, (float) by, t.bg, 0.0f, (float) H, false);
-        g.setGradientFill (bg);
-        g.fillRect (0, by, W, H - by);
-        g.setColour (t.outline);
-        g.fillRect (0, by, W, 1);
-        for (int i = 0; i < kNumMacros; ++i)
+        for (int i = 1; i < kNumMacros; ++i)
         {
-            auto c = macroCells[(size_t) i].toFloat();
-            g.setColour (t.bg.withAlpha (0.55f));
-            g.fillRoundedRectangle (c, 7.0f);
-            g.setColour (t.outline.withAlpha (0.7f));
-            g.drawRoundedRectangle (c.reduced (0.5f), 7.0f, 1.0f);
+            const float x = (float) macroCells[(size_t) i].getX() - 3.0f;
+            g.setColour (t.outline);
+            g.fillRect (x, (float) by + 14.0f, 1.0f, (float) kMacroH - 22.0f);
         }
         g.setColour (t.dim);
-        g.setFont (Fonts::ui (12.0f, true));
-        g.drawFittedText ("DRAG ONTO\nANY KNOB", juce::Rectangle<int> (12, by + kMacroH, 100, kStripH), juce::Justification::centredLeft, 2, 0.8f);
+        g.setFont (Fonts::ui (13.0f));
+        g.drawFittedText ("Drag a source\nonto a knob", juce::Rectangle<int> (14, by + kMacroH - 2, 96, kStripH + 2),
+                          juce::Justification::centredLeft, 2, 0.85f);
     }
 
     void resized() override
     {
-        miniR = { 12, 9, 38, 38 };
-        synthBtn.setBounds (214, 13, 82, 30);
-        cosmosBtn.setBounds (296, 13, 82, 30);
-        for (int i = 0; i < kNumTabs; ++i) tabs[i]->setBounds (398 + i * 74, 13, 70, 30);
-        prevBtn.setBounds (864, 13, 30, 30);
-        presetBtn.setBounds (898, 6, 282, 44);
-        nextBtn.setBounds (1184, 13, 30, 30);
-        menuBtn.setBounds (1224, 13, 44, 30);
+        miniR = { 14, 9, 38, 38 };
+        synthBtn.setBounds (176, 12, 80, 32);
+        cosmosBtn.setBounds (256, 12, 80, 32);
+        const int tabX0 = 356, tabX1 = 836;
+        const int tabW = juce::jmin (76, (tabX1 - tabX0) / juce::jmax (1, tabs.size()));
+        for (int i = 0; i < tabs.size(); ++i) tabs[i]->setBounds (tabX0 + i * tabW, 10, tabW, 36);
+        prevBtn.setBounds (852, 12, 30, 32);
+        presetBtn.setBounds (886, 6, 300, 44);
+        nextBtn.setBounds (1190, 12, 30, 32);
+        menuBtn.setBounds (1230, 12, 38, 32);
 
         const juce::Rectangle<int> content (0, kContentY, W, kContentH);
         for (auto& pg : pages) pg->setBounds (content);
@@ -311,24 +310,25 @@ public:
         const int cellW = (W - 16) / kNumMacros;
         for (int i = 0; i < kNumMacros; ++i)
         {
-            juce::Rectangle<int> cell (8 + i * cellW + 2, y + 6, cellW - 4, kMacroH - 10);
+            juce::Rectangle<int> cell (8 + i * cellW + 3, y + 2, cellW - 6, kMacroH - 2);
             macroCells[(size_t) i] = cell;
-            auto c = cell.reduced (4, 1);
-            macroKnobs[(size_t) i]->setBounds (c.removeFromLeft (56).withTrimmedBottom (-2));
+            auto c = cell;
+            macroKnobs[(size_t) i]->setBounds (c.removeFromLeft (72).withSizeKeepingCentre (72, 72));
             c.removeFromLeft (4);
-            macroLabels[(size_t) i].setBounds (c.removeFromTop (c.getHeight() / 2 + 2).withTrimmedTop (4));
-            macroChips[(size_t) i]->setBounds (c.removeFromLeft (46).reduced (0, 4).translated (2, -2));
+            auto text = c.withSizeKeepingCentre (c.getWidth(), 50);
+            macroLabels[(size_t) i].setBounds (text.removeFromTop (24));
+            macroChips[(size_t) i]->setBounds (text.removeFromTop (26).withWidth (58));
         }
         y += kMacroH;
-        modStrip.setBounds (100, y + 2, W - 108, kStripH - 4);
+        modStrip.setBounds (112, y, W - 120, kStripH);
         y += kStripH;
-        auto kr = juce::Rectangle<int> (0, y, W, kKeysH).reduced (8, 6);
+        auto kr = juce::Rectangle<int> (0, y, W, kKeysH).reduced (10, 7);
         pitchWheel.setBounds (kr.removeFromLeft (30));
         kr.removeFromLeft (6);
         modWheel.setBounds (kr.removeFromLeft (30));
-        kr.removeFromLeft (10);
-        meter.setBounds (kr.removeFromRight (14));
-        kr.removeFromRight (8);
+        kr.removeFromLeft (12);
+        meter.setBounds (kr.removeFromRight (16).withTrimmedBottom (14));
+        kr.removeFromRight (10);
         keys.setBounds (kr);
         keys.setKeyWidth ((float) (kr.getWidth() - 32) / 36.0f);
         keys.setLowestVisibleKey (36);
@@ -431,6 +431,7 @@ private:
         lnf.applyTheme();
         keys.style (theme());
         for (auto& lb : macroLabels) lb.setColour (juce::Label::textColourId, theme().text);
+        for (auto* b : { &synthBtn, &cosmosBtn }) b->repaint();
         sendLookAndFeelChange();
         repaint();
     }
@@ -461,7 +462,7 @@ private:
     void showMenu()
     {
         juce::PopupMenu m;
-        m.addSectionHeader ("PLANETS 1.0.0");
+        m.addSectionHeader ("Planets 1.0");
         m.addItem (1, "Init sound");
         m.addItem (2, "Browse presets");
         m.addItem (3, "Open user preset folder");
@@ -492,13 +493,13 @@ private:
     PlanetsProcessor& proc;
     PlanetsLookAndFeel& lnf;
     juce::TooltipWindow tooltips { this, 700 };
-    juce::TextButton synthBtn { "SYNTH" }, cosmosBtn { "COSMOS" };
+    juce::TextButton synthBtn { "Synth" }, cosmosBtn { "Cosmos" };
     juce::OwnedArray<juce::TextButton> tabs;
     std::array<std::unique_ptr<Page>, kNumTabs> pages;
     std::unique_ptr<CosmosView> cosmos;
     std::unique_ptr<PresetBrowser> browser;
     juce::TextButton prevBtn { "<" }, nextBtn { ">" };
-    MenuButton menuBtn;
+    juce::TextButton menuBtn { "menu" };
     PresetButton presetBtn;
     std::array<std::unique_ptr<Knob>, kNumMacros> macroKnobs;
     std::array<std::unique_ptr<ModChip>, kNumMacros> macroChips;

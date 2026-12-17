@@ -69,7 +69,7 @@ private:
         juce::Component holder;
         std::unique_ptr<OscDisplay> display;
         ChoiceBox *table, *grSrc, *fmWave, *warp1, *warp2, *modSrc, *uniMode;
-        juce::TextButton load { "LOAD SAMPLE" };
+        juce::TextButton load { "Load sample" };
         juce::Label capFm, capW1, capW2, capSrc, capUni;
         juce::Array<juce::Component*> wt, an, fm, add, gr;
         Knob *pos, *w1, *w2, *phase, *phaseRand, *uni, *detune, *blend, *width, *drift, *fine, *coarse;
@@ -186,7 +186,7 @@ private:
     juce::Viewport view;
     juce::Component list;
     juce::OwnedArray<Row> rows;
-    juce::TextButton clearAll { "CLEAR ALL" };
+    juce::TextButton clearAll { "Clear all" };
     int seenVersion = -1;
     bool updating = false;
 };

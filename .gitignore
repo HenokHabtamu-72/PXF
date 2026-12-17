@@ -48,3 +48,6 @@ $RECYCLE.BIN/
 
 # ---- misc ----
 *.log
+
+# ---- local agent worktrees ----
+.claude/
