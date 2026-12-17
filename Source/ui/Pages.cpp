@@ -419,6 +419,8 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         auto& c = cards[(size_t) i];
         c.on = &addSwitch (*this, pre + "on");
         c.engine = &addChoice (*this, pre + "engine");
+        c.engine->setItemEnabled (engChaos + 1, false);
+        c.engine->setItemEnabled (engSpectral + 1, false);
         c.level = &addKnob (*this, pre + "level", "Level");
         c.pan = &addKnob (*this, pre + "pan", "Pan");
         c.oct = &addKnob (*this, pre + "oct", "Octave");
