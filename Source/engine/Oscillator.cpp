@@ -620,7 +620,7 @@ void Sub::render (SubState& st, const Wavetable* basic, int shape, float hz, flo
         const float w = 0.75f;
         for (int i = 0; i < n; ++i)
         {
-            mono[i] = Wavetable::read (saw, size, ph) - Wavetable::read (saw, size, wrap01 (ph + w)) - (2.0f * w - 1.0f);
+            mono[i] = Wavetable::read (saw, size, ph) - Wavetable::read (saw, size, wrap01 (ph + w));  // zero-mean, like the analog pulse
             ph += inc; if (ph >= 1.0f) ph -= 1.0f;
         }
     }

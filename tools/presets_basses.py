@@ -269,7 +269,7 @@ def build():
     p.m ("env2", "oscA_warp1_amt", 0.3)
     p.m ("vel", "filt1_cutoff", p.octs ("filt1_cutoff", 0.7))
     p.macro (1, "Field", [("oscA_warp1_amt", 0.4), ("oscA_pos", 0.3)])
-    p.macro (2, "Spin", [("fx_shift_mix", 0.0001)], value=0.7)
+    p.macro (2, "Spin", [], value=0.7)
     p.macro (3, "Core", [("sub_level", 0.3)])
     p.macro (4, "Shift", [("fx_shift_freq", 0.25)])
     shift (p, "Shift Up", freq=3.0, stereo=0.6, mix=0.25)

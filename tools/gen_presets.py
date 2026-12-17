@@ -24,10 +24,11 @@ LEVELS = os.path.join (K.ROOT, "tools", "preset_levels.json")
 MODULES = ["presets_basses", "presets_leads", "presets_synths", "presets_keys", "presets_plucks", "presets_arps",
            "presets_textures", "presets_fx"]
 
-# loudness targets of the analyze phrase per category (dB RMS), and the peak ceiling
-TARGET_RMS = {"Basses": -13.5, "Leads": -14.5, "Synths": -15.0, "Keys": -16.0, "Plucks": -16.5, "Arps": -16.5,
-              "Textures": -16.0, "FX": -16.0}
-PEAK_CEIL = -1.2
+# one common loudness target for the whole library: the analyze column "loud", a K-weighted (BS.1770)
+# short-term loudness (90th percentile of 400 ms windows over the category's test phrase), and a peak
+# ceiling under the safety limiter
+TARGET_LOUD = -13.0
+PEAK_CEIL = -1.0
 
 
 def build_library():
@@ -94,7 +95,7 @@ def emit (lib, trims):
     for i, p in enumerate (lib):
         vals = dict (p.vals)
         master = vals.get ("master", K.REG["master"]["defv"]) + trims.get (p.name, 0.0)
-        vals["master"] = round (max (-40.0, min (4.0, master)), 2)
+        vals["master"] = round (max (-40.0, min (6.0, master)), 2)
         items = []
         for pid in sorted (vals, key=lambda k: K.ORDER.get (k, 1 << 20)):
             if pid == "master" or abs (vals[pid] - K.REG[pid]["defv"]) > 1e-6:
@@ -205,7 +206,7 @@ def xesc (s):
 def preset_xml (p, trims):
     vals = dict (p.vals)
     master = vals.get ("master", K.REG["master"]["defv"]) + trims.get (p.name, 0.0)
-    vals["master"] = round (max (-40.0, min (4.0, master)), 2)
+    vals["master"] = round (max (-40.0, min (6.0, master)), 2)
     out = ['<PLANETSPRESET name="%s" category="%s" description="%s" planet="%d" fxorder="%s">'
            % (xesc (p.name), p.cat, xesc (p.desc), p.world, p.fxorder or "")]
     out.append ("  <PARAMS>")
@@ -265,7 +266,7 @@ def analyze_xml (folder, path, jobs=3):
 
 
 # --------------------------------------------------------------------------------------------
-ROW = re.compile (r"^(\d+)\s+(.*?)\s+(\S+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*(.*)$")
+ROW = re.compile (r"^(\d+)\s+(.*?)\s+(\S+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*(.*)$")
 
 
 def parse_analyze (path):
@@ -274,8 +275,8 @@ def parse_analyze (path):
         m = ROW.match (line.rstrip ("\n"))
         if not m:
             continue
-        idx, name, cat, peak, rms, cent, lvl, corr, cpu, dc, tail, flags = m.groups()
-        rows[name.strip()] = dict (idx=int (idx), cat=cat, peak=float (peak), rms=float (rms), cent=float (cent),
+        idx, name, cat, peak, rms, loud, cent, lvl, corr, cpu, dc, tail, flags = m.groups()
+        rows[name.strip()] = dict (idx=int (idx), cat=cat, peak=float (peak), rms=float (rms), loud=float (loud), cent=float (cent),
                                    lvl=float (lvl), corr=float (corr), cpu=float (cpu), dc=float (dc), tail=float (tail),
                                    flags=flags.split())
     return rows
@@ -290,14 +291,17 @@ def update_levels (path, lib):
         p = names.get (name)
         if p is None:
             continue
-        target = TARGET_RMS.get (p.cat, -15.0) if name != "Init" else -16.0
-        delta = target - r["rms"]
+        target = TARGET_LOUD if name != "Init" else -16.0
+        delta = target - r["loud"]
         # keep the peak below the ceiling; a limited (hot) render under-reports how far to go
         delta = min (delta, PEAK_CEIL - r["peak"] - (1.0 if "HOT" in r["flags"] else 0.0))
         if abs (delta) < 0.25:
             continue
         trims[name] = round (trims.get (name, 0.0) + delta, 2)
         changed += 1
+        master = p.vals.get ("master", K.REG["master"]["defv"]) + trims[name]
+        if master > 6.0:
+            print ("  %s needs %.1f dB more internal gain (master would be %+.1f dB)" % (name, master - 6.0, master))
     json.dump (dict (sorted (trims.items())), open (LEVELS, "w"), indent=1)
     print ("updated %d trims" % changed)
 
