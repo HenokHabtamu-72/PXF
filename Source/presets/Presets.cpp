@@ -17,6 +17,7 @@ juce::ValueTree Preset::toTree() const
     t.setProperty ("description", description, nullptr);
     t.setProperty ("planet", planet, nullptr);
     t.setProperty ("fxorder", fxOrder, nullptr);
+    if (motion.containsNonWhitespaceChars()) t.setProperty ("motion", motion, nullptr);
 
     juce::ValueTree params ("PARAMS");
     for (auto& v : values)
@@ -70,6 +71,7 @@ Preset Preset::fromTree (const juce::ValueTree& t)
     p.description = t.getProperty ("description").toString();
     p.planet = juce::jlimit (0, 64, (int) t.getProperty ("planet", 0));
     p.fxOrder = t.getProperty ("fxorder").toString();
+    p.motion = t.getProperty ("motion").toString();
 
     for (auto v : t.getChildWithName ("PARAMS"))
         p.values.emplace_back (v.getProperty ("id").toString(), (float) v.getProperty ("v", 0.0f));
@@ -184,6 +186,7 @@ void applyPresetEngineState (const Preset& p, SynthEngine& engine)
 
     if (p.fxOrder.isNotEmpty()) engine.fx.orderFromString (p.fxOrder);
     else engine.fx.setOrder (FxChain::defaultOrder());
+    engine.modx.motion.fromString (p.motion);
 }
 
 } // namespace planets

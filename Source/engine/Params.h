@@ -151,6 +151,8 @@ enum ModSrc
     msOrb1, msOrb2, msOrb3, msOrb4,
     msMacro1, msMacro2, msMacro3, msMacro4, msMacro5, msMacro6, msMacro7, msMacro8,
     msVelocity, msNote, msModWheel, msPitchBend, msAftertouch, msRandom, msGate, msConst,
+    // ModulationEngine.h: recorded motion, the gravity pair, follower, note interval, playing energy
+    msMotion1, msMotion2, msChaosX, msChaosY, msFollow, msInterval, msEnergy,
     kNumModSrc
 };
 

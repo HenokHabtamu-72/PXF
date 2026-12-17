@@ -792,15 +792,35 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     gsrc[msNone] = 0.0f;
     modx.writeGlobalSources (gsrc);
 
-    std::fill (globalOff, globalOff + kNumSlots, 0.0f);
-    for (int a = 0; a < numAct; ++a)
+    auto globalPass = [&]
     {
-        const auto& s = act[(size_t) a];
-        float x = shapeSource (gsrc[s.src], s.curve);
-        if (s.bipolar) x = 2.0f * x - 1.0f;
-        if (s.src >= msLfo1 && s.src <= msLfo8) x *= gLfoGain[s.src - msLfo1];
-        if (s.aux != msNone) x *= gsrc[s.aux];
-        globalOff[s.d] += x * s.amount;
+        std::fill (globalOff, globalOff + kNumSlots, 0.0f);
+        for (int a = 0; a < numAct; ++a)
+        {
+            const auto& s = act[(size_t) a];
+            float x = shapeSource (gsrc[s.src], s.curve);
+            if (s.bipolar) x = 2.0f * x - 1.0f;
+            if (s.src >= msLfo1 && s.src <= msLfo8) x *= gLfoGain[s.src - msLfo1];
+            if (s.aux != msNone) x *= gsrc[s.aux];
+            globalOff[s.d] += x * s.amount;
+        }
+    };
+    globalPass();
+    {
+        // macros are modulation nodes: a modulated macro passes its modulated value on, so sources
+        // can be summed, scaled and fanned out through a macro (one level deep, no feedback)
+        bool nodes = false;
+        for (int m = 0; m < kNumMacros; ++m)
+        {
+            const int mp = ix.macro[(size_t) m];
+            const int d = destSlot[(size_t) mp];
+            if (d >= 0 && globalOff[d] != 0.0f)
+            {
+                gsrc[msMacro1 + m] = clamp01 (baseNorm[(size_t) mp] + globalOff[d]);
+                nodes = true;
+            }
+        }
+        if (nodes) globalPass();
     }
     const ParamView gpv { base.data(), baseNorm.data(), destSlot.data(), globalOff, defs };
 
@@ -818,6 +838,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
             ph -= std::floor (ph);
             globalLfo[l].phase = ph;
         }
+        globalLfo[l].chaos = gpv.get (ix.modx.lfoChaos[(size_t) l]);
         globalLfoVal[l] = globalLfo[l].advance (gpv.geti (li.type), lfoShapes.table (l), freq, dt, false, gpv.get (li.smooth));
         gsrc[msLfo1 + l] = globalLfoVal[l];
     }
@@ -858,7 +879,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     }
 
     // ---------------- extra modulators ----------------
-    modx.advanceGlobal (gpv, dt, host.bpm, blockPpq, host.playing);
+    modx.advanceGlobal (gpv, gsrc, dt, host.bpm, blockPpq, host.playing);
 
     // ---------------- voices ----------------
     std::fill (mixL, mixL + n, 0.0f);
@@ -925,6 +946,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     display.peakR.store (peakHoldR, std::memory_order_relaxed);
     const float rms = std::sqrt (energy / (2.0f * (float) n));
     energySmooth += (rms - energySmooth) * (1.0f - std::exp (-dt / 0.08f));
+    modx.mixOutput (rms);
     display.energy.store (energySmooth, std::memory_order_relaxed);
 
     // ---------------- display ----------------
@@ -1076,6 +1098,7 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         }
         const bool sync = vpv.on (li.sync);
         const double freq = sync ? host.bpm / 60.0 / TempoDiv::beats (vpv.geti (li.div)) : (double) vpv.get (li.rate);
+        v.lfo[l].chaos = vpv.get (ix.modx.lfoChaos[(size_t) l]);
         s[msLfo1 + l] = v.lfo[l].advance (vpv.geti (li.type), lfoShapes.table (l), freq, dt, mode == 2, vpv.get (li.smooth));
         const float del = vpv.get (li.delay), rise = vpv.get (li.rise);
         const float age = v.lfo[l].age;
@@ -1184,8 +1207,34 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
             std::copy (L, L + n, dryL);
             std::copy (R, R + n, dryR);
         }
-        v.filt[f].process (vpv.geti (fi.type), L, R, n, start, cutoff, vpv.get (fi.res), vpv.get (fi.drive), vpv.get (fi.aux),
-                           vpv.get (fi.stereo));
+        const int fmSrc = vpv.geti (ix.modx.filtFmSrc[(size_t) f]);
+        const float fmDepth = vpv.get (ix.modx.filtFmAmt[(size_t) f]) * 5.0f;
+        if (fmSrc > 0 && fmDepth > 0.001f)
+        {
+            // audio-rate cutoff modulation from an oscillator, sub, or noise: the cutoff follows the
+            // modulator's waveform in 4-sample steps (one exp2 per step)
+            const float* fm = v.mono[juce::jlimit (0, 5, fmSrc - 1)];
+            float prev = v.modv.filterFmFc[f] > 0.0f ? v.modv.filterFmFc[f] : start;
+            for (int i0 = 0; i0 < n; i0 += 4)
+            {
+                const int m = std::min (4, n - i0);
+                float x = 0.0f;
+                for (int i = 0; i < m; ++i) x += fm[i0 + i];
+                x /= (float) m;
+                const float fcBase = start + (cutoff - start) * (float) (i0 + m) / (float) n;
+                const float fc = clampf (fcBase * std::exp2 (fmDepth * clampf (x, -1.5f, 1.5f)), 16.0f, sr * 0.49f);
+                v.filt[f].process (vpv.geti (fi.type), L + i0, R + i0, m, prev, fc, vpv.get (fi.res), vpv.get (fi.drive),
+                                   vpv.get (fi.aux), vpv.get (fi.stereo));
+                prev = fc;
+            }
+            v.modv.filterFmFc[f] = prev;
+        }
+        else
+        {
+            v.modv.filterFmFc[f] = 0.0f;
+            v.filt[f].process (vpv.geti (fi.type), L, R, n, start, cutoff, vpv.get (fi.res), vpv.get (fi.drive), vpv.get (fi.aux),
+                               vpv.get (fi.stereo));
+        }
         if (mix < 0.999f)
         {
             for (int i = 0; i < n; ++i)
@@ -1230,6 +1279,8 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
     }
     if (used[3])
         for (int i = 0; i < n; ++i) { outLb[i] += busL[3][i]; outRb[i] += busR[3][i]; }
+
+    modx.voiceOutput (v.modv, outLb, outRb, ampBuf, n);
 
     // ---------------- amp ----------------
     const float velSens = base[(size_t) g.velSens];
