@@ -46,6 +46,9 @@ for _i in range (1, 5):
 for _i in range (1, 9):
     SRC["lfo%d" % _i] = "msLfo%d" % _i
     SRC["m%d" % _i] = "msMacro%d" % _i
+# generators: recorded motion, the gravity pair, envelope follower, note interval, playing energy
+SRC.update ({"mot1": "msMotion1", "mot2": "msMotion2", "chx": "msChaosX", "chy": "msChaosY", "fol": "msFollow",
+             "int": "msInterval", "nrg": "msEnergy"})
 
 SHAPES = ["Sine", "Triangle", "Saw Down", "Saw Up", "Square", "Pulse 25", "Pump", "Exp Decay", "Exp Rise", "Stairs 4",
           "Stairs 8", "Bounce", "Hump", "Gate 1/16", "Trance", "Wobble", "S-Curve", "Twin Peaks", "Spike", "Orbit"]
@@ -227,7 +230,8 @@ def new (name, cat, world, desc=""):
 # --------------------------------------------------------------------------------------------
 # building blocks
 # --------------------------------------------------------------------------------------------
-ENG = {"wt": "Wavetable", "analog": "Analog", "fm": "FM", "add": "Additive", "gr": "Granular"}
+ENG = {"wt": "Wavetable", "analog": "Analog", "fm": "FM", "add": "Additive", "gr": "Granular", "modal": "Modal",
+       "chaos": "Chaos", "spec": "Spectral"}
 
 # analog shape positions
 SINE, TRI, SAW, PULSE = 0.0, 0.3333, 0.6667, 1.0
@@ -329,6 +333,34 @@ def orbit (p, n, div=None, rate=None, ecc=None, tilt=None, phase=None, out=None,
         if val is not None:
             p.v (pre + k, val)
     return p
+
+
+def body (p, type="Strings", feed=0.4, decay=5.0, bright=0.5, bloom=0.3, width=0.7, mix=0.35, tune=None, root=None, scale=None):
+    """The shared resonant body after the voices: it rings on and remembers what was played."""
+    p.v ("body_on", 1).v ("body_type", type).v ("body_feed", feed).v ("body_decay", decay).v ("body_bright", bright)
+    p.v ("body_bloom", bloom).v ("body_width", width).v ("body_mix", mix)
+    for k, val in (("tune", tune), ("root", root), ("scale", scale)):
+        if val is not None:
+            p.v ("body_" + k, val)
+    return p
+
+
+def gravity (p, rate=0.3, amount=0.4, smooth=0.2, div=None):
+    """The gravity pair (a strange attractor): sources chx / chy."""
+    p.v ("chaos_amount", amount).v ("chaos_smooth", smooth)
+    if div is not None:
+        p.v ("chaos_sync", 1).v ("chaos_div", div)
+    else:
+        p.v ("chaos_sync", 0).v ("chaos_rate", rate)
+    return p
+
+
+def follower (p, mode="Voice", attack=0.01, release=0.25, gain=6.0):
+    return p.v ("follow_mode", mode).v ("follow_attack", attack).v ("follow_release", release).v ("follow_gain", gain)
+
+
+def energy (p, rise=0.2, decay=3.0):
+    return p.v ("energy_rise", rise).v ("energy_decay", decay)
 
 
 def fx (p, name, **kw):
