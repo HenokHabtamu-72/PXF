@@ -2,6 +2,7 @@
 #include "../PluginProcessor.h"
 #include "../engine/Wavetables.h"
 #include "../engine/Granular.h"
+#include "BodyView.h"
 #include <map>
 
 namespace planets
@@ -108,6 +109,9 @@ void OscDisplay::refresh()
                                   "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer" };
     float h = 0.0f, k = 1.0f;
     for (auto* key : keys) { h += pv (key) * k; k += 1.37f; }
+    static const char* modalKeys[] = { "md_material", "md_exciter", "md_morph", "md_stiff", "md_decay", "md_bright", "md_pos",
+                                       "md_width", "md_modes", "md_couple", "md_body2", "md_hard" };
+    for (auto* key : modalKeys) { h += pv (key) * k; k += 1.37f; }
     if (proc.engine.display.voices.load() > 0) h += proc.engine.display.wtPos[(size_t) o].load() * 101.0f;
     const int engine = (int) pv ("engine");
     if (engine == engWavetable || (engine == engFm && (int) pv ("fm_wave") == 4))
@@ -141,6 +145,7 @@ void OscDisplay::paint (juce::Graphics& g)
             break;
         case engAdditive: paintAdditive (g, r); break;
         case engGranular: paintGrains (g, r); break;
+        case engModal: paintModal (g, r); break;
         default: paintCycle (g, r, engine); break;
     }
 }
@@ -467,6 +472,19 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         d.drift = &addKnob (d.holder, pre + "drift", "Drift");
         d.fine = &addKnob (d.holder, pre + "fine", "Fine");
         d.coarse = &addKnob (d.holder, pre + "coarse", "Pitch");
+        d.classic = { d.warp1, d.w1, d.warp2, d.w2, &d.capW1, &d.capW2, d.phase, d.phaseRand, d.retrig,
+                      d.uni, d.detune, d.blend, d.width, d.uniMode, &d.capUni, d.drift };
+
+        // Modal engine: the object (row 1), material and exciter (header), how it is played and coupled (row 2)
+        d.modal = { &addKnob (d.holder, pre + "md_decay", "Decay"), &addKnob (d.holder, pre + "md_bright", "Brightness"),
+                    &addKnob (d.holder, pre + "md_stiff", "Stiffness"), &addKnob (d.holder, pre + "md_morph", "Morph"),
+                    &addKnob (d.holder, pre + "md_pos", "Position"), &addKnob (d.holder, pre + "md_width", "Pickup"),
+                    &addKnob (d.holder, pre + "md_modes", "Modes"),
+                    &addChoice (d.holder, pre + "md_material"), &addChoice (d.holder, pre + "md_exciter"),
+                    &addKnob (d.holder, pre + "md_hard", "Hardness"), &addKnob (d.holder, pre + "md_force", "Force"),
+                    &addKnob (d.holder, pre + "md_texture", "Texture"), &addKnob (d.holder, pre + "md_couple", "Coupling"),
+                    &addKnob (d.holder, pre + "md_body2", "Body 2") };
+        for (auto* c : d.modal) c->setVisible (false);
     }
 
     addAndMakeVisible (subHolder);
@@ -603,7 +621,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
             for (int i = 2; i < d.gr.size(); ++i) comps.add (d.gr[i]);
             break;
 
-        case engModal: comps.addArray (d.modal); break;
+        case engModal: for (int i = 0; i < 7; ++i) comps.add (d.modal[i]); break;
 
         case engChaos: comps.addArray (d.chaos); break;
 
@@ -619,6 +637,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
         placeCombo (d.fmWave, &d.capFm, { x, row.getY(), 130, row.getHeight() });
     }
 
+    const auto rows23 = a;   // the modal engine lays these two rows out itself (below)
     row = a.removeFromTop (74);
     placeCombo (d.warp1, &d.capW1, row.removeFromLeft (108));
     d.w1->setBounds (row.removeFromLeft (62));
@@ -638,6 +657,24 @@ void OscPage::layoutDetail (Detail& d, int osc)
     d.drift->setBounds (row.removeFromLeft (64));
     d.fine->setBounds (row.removeFromLeft (64));
     d.coarse->setBounds (row.removeFromLeft (64));
+
+    // the modal engine has no warps, phase or unison: its own controls take those places
+    const bool modal = eng == engModal;
+    for (auto* c : d.classic) c->setVisible (! modal);
+    d.capSrc.setText (modal ? "Exciter input" : "Warp source", juce::dontSendNotification);
+    if (modal)
+    {
+        for (auto* c : d.modal) c->setVisible (true);
+        d.modal[8]->setBounds (head.removeFromRight (150).withSizeKeepingCentre (146, 22));
+        d.modal[7]->setBounds (head.removeFromRight (196).withSizeKeepingCentre (190, 22));
+        auto r2 = rows23.withHeight (74);
+        for (int i = 9; i < 12; ++i) d.modal[i]->setBounds (r2.removeFromLeft (64));
+        placeCombo (d.modSrc, &d.capSrc, r2.removeFromLeft (118));
+        for (int i = 12; i < 14; ++i) d.modal[i]->setBounds (r2.removeFromLeft (64));
+        auto r3 = rows23.withHeight (74).translated (0, 74);
+        d.fine->setBounds (r3.removeFromLeft (64));
+        d.coarse->setBounds (r3.removeFromLeft (64));
+    }
 }
 
 void OscPage::paint (juce::Graphics& g)
@@ -1846,7 +1883,25 @@ GlobalPage::GlobalPage (PlanetsProcessor& p) : Page (p)
     addSwitch (masterH, "limiter", "LIMITER");  // 1
     for (int i = 0; i < kNumMacros; ++i)
         addKnob (masterH, "macro" + juce::String (i + 1), "Macro " + juce::String (i + 1));  // 2..9
+
+    // the resonant body every voice plays into
+    addAndMakeVisible (bodyH);
+    addSwitch (bodyH, "body_on", "Body");       // 0
+    addChoice (bodyH, "body_type");             // 1
+    addChoice (bodyH, "body_tune");             // 2
+    addChoice (bodyH, "body_root");             // 3
+    addChoice (bodyH, "body_scale");            // 4
+    addKnob (bodyH, "body_feed", "Feed");       // 5
+    addKnob (bodyH, "body_decay", "Memory");    // 6
+    addKnob (bodyH, "body_bright", "Brightness"); // 7
+    addKnob (bodyH, "body_bloom", "Bloom");     // 8
+    addKnob (bodyH, "body_width", "Width");     // 9
+    addKnob (bodyH, "body_mix", "Mix");         // 10
+    strings = std::make_unique<BodyStrings> (p);
+    bodyH.addAndMakeVisible (*strings);
 }
+
+GlobalPage::~GlobalPage() = default;
 
 void GlobalPage::resized()
 {
@@ -1858,7 +1913,7 @@ void GlobalPage::resized()
     voiceR = top;
     masterR = r.removeFromLeft (r.getWidth() / 2 - 4);
     r.removeFromLeft (8);
-    scopeR = r;
+    bodyR = r;
 
     arpH.setBounds (arpR.reduced (10, 6).withTrimmedTop (24));
     {
@@ -1894,6 +1949,19 @@ void GlobalPage::resized()
         layoutRow (k1, { masterH.getChildComponent (2), masterH.getChildComponent (3), masterH.getChildComponent (4), masterH.getChildComponent (5) }, 2);
         layoutRow (a, { masterH.getChildComponent (6), masterH.getChildComponent (7), masterH.getChildComponent (8), masterH.getChildComponent (9) }, 2);
     }
+    bodyH.setBounds (bodyR.reduced (10, 6).withTrimmedTop (24));
+    {
+        auto a = bodyH.getLocalBounds();
+        auto row = a.removeFromTop (34);
+        bodyH.getChildComponent (0)->setBounds (row.removeFromLeft (84).reduced (2, 6));
+        const int cw = row.getWidth() / 4;
+        for (int i = 1; i <= 4; ++i)
+            bodyH.getChildComponent (i)->setBounds ((i < 4 ? row.removeFromLeft (cw) : row).reduced (3, 5));
+        auto knobsRow = a.removeFromBottom (80);
+        layoutRow (knobsRow, { bodyH.getChildComponent (5), bodyH.getChildComponent (6), bodyH.getChildComponent (7),
+                               bodyH.getChildComponent (8), bodyH.getChildComponent (9), bodyH.getChildComponent (10) }, 2);
+        strings->setBounds (a.reduced (2, 4));
+    }
 }
 
 void GlobalPage::paint (juce::Graphics& g)
@@ -1902,7 +1970,13 @@ void GlobalPage::paint (juce::Graphics& g)
     drawPanel (g, arpR.toFloat(), "Arpeggiator");
     drawPanel (g, voiceR.toFloat(), "Voice");
     drawPanel (g, masterR.toFloat(), "Master and macros");
-    drawPanel (g, scopeR.toFloat(), "Output");
+    drawPanel (g, bodyR.toFloat(), "Resonant body");
+
+    // how many voices are sounding (was under the old output scope)
+    g.setColour (t.dim);
+    g.setFont (Fonts::ui (13.0f));
+    g.drawText (juce::String (shownVoices) + (shownVoices == 1 ? " voice playing" : " voices playing"),
+                voiceR.reduced (13, 0).removeFromTop (27), juce::Justification::centredRight, false);
 
     // arp step preview: gate length and swing
     {
@@ -1920,36 +1994,14 @@ void GlobalPage::paint (juce::Graphics& g)
             g.fillRoundedRectangle (b, 2.0f);
         }
     }
-    // scope + meters
-    const auto& d = proc.engine.display;
-    const auto well = scopeR.toFloat().reduced (12.0f, 12.0f).withTrimmedTop (22.0f).withTrimmedBottom (22.0f);
-    drawWell (g, well, 7.0f);
-    g.setColour (wellGrid());
-    g.drawHorizontalLine ((int) well.getCentreY(), well.getX() + 6.0f, well.getRight() - 6.0f);
-    auto area = well.reduced (10.0f, 12.0f);
-    const int N = EngineDisplay::kScopeSize;
-    const int w = d.scopeWrite.load();
-    juce::Path p;
-    const int span = 2048;
-    for (int k = 0; k < span; k += 2)
-    {
-        const float v = d.scope[(size_t) ((w - span + k + N) % N)];
-        const float x = area.getX() + area.getWidth() * (float) k / (float) span;
-        const float y = area.getCentreY() - juce::jlimit (-1.2f, 1.2f, v) * area.getHeight() * 0.45f;
-        if (k == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
-    }
-    g.setColour (t.accent2);
-    g.strokePath (p, juce::PathStrokeType (1.4f));
-    g.setColour (t.dim);
-    g.setFont (Fonts::ui (13.0f));
-    const int nv = d.voices.load();
-    g.drawText (juce::String (nv) + (nv == 1 ? " voice" : " voices"), scopeR.reduced (13, 8).removeFromBottom (18), juce::Justification::centredLeft, false);
 }
 
 void GlobalPage::refresh()
 {
     Page::refresh();
-    repaint (scopeR);
+    strings->refresh();
     repaint (macroR);
+    const int nv = proc.engine.display.voices.load();
+    if (nv != shownVoices) { shownVoices = nv; repaint (voiceR.withHeight (27)); }
 }
 } // namespace planets

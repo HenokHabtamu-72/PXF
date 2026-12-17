@@ -1015,7 +1015,10 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     b.velocity = v.vel;
     b.note = v.note;
     if (b.engine == engModal)
+    {
         Physical::fill (pv, o, b.phys);
+        b.phys.gate = ! v.released && ! v.stealing;
+    }
     if (b.engine == engChaos || b.engine == engSpectral)
         Spectral::fill (pv, o, spectral, b.spec);
     return b;

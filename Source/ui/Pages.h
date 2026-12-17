@@ -42,6 +42,7 @@ private:
     void paintGrains (juce::Graphics&, juce::Rectangle<float>);
     void paintAdditive (juce::Graphics&, juce::Rectangle<float>);
     void paintCycle (juce::Graphics&, juce::Rectangle<float>, int engine);
+    void paintModal (juce::Graphics&, juce::Rectangle<float>);   // ModalView.cpp
     float pv (const char* suffix) const;
 
     PlanetsProcessor& proc;
@@ -72,7 +73,8 @@ private:
         juce::TextButton load { "Load sample" };
         juce::Label capFm, capW1, capW2, capSrc, capUni;
         juce::Array<juce::Component*> wt, an, fm, add, gr;
-        juce::Array<juce::Component*> modal;  // Modal engine controls
+        juce::Array<juce::Component*> modal;  // Modal engine controls (row 1, header combos, row 2)
+        juce::Array<juce::Component*> classic;   // warp, phase and unison controls the modal engine does not use
         juce::Array<juce::Component*> chaos;  // Chaos engine controls
         juce::Array<juce::Component*> spec;   // Spectral engine controls
         Knob *pos, *w1, *w2, *phase, *phaseRand, *uni, *detune, *blend, *width, *drift, *fine, *coarse;
@@ -228,16 +230,21 @@ private:
 };
 
 // --------------------------------------------------------------------------------------------
+class BodyStrings;
+
 class GlobalPage : public Page
 {
 public:
     explicit GlobalPage (PlanetsProcessor& p);
+    ~GlobalPage() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh() override;
 private:
-    juce::Rectangle<int> arpR, voiceR, masterR, scopeR, macroR;
-    juce::Component arpH, voiceH, masterH;
+    juce::Rectangle<int> arpR, voiceR, masterR, bodyR, macroR;
+    juce::Component arpH, voiceH, masterH, bodyH;
+    std::unique_ptr<BodyStrings> strings;   // BodyView.h
+    int shownVoices = 0;                    // drawn in the Voice panel header
     std::vector<float> scope;
     int lastNote = -1;
 };

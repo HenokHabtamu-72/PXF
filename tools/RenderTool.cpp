@@ -498,6 +498,44 @@ int main (int argc, char* argv[])
             snap ("browser_nothing");
         }
         return ok ? 0 : 1;
+    if (cmd == "modalscan")
+    {
+        // loudness of one Modal note for every material and exciter: modalscan [note] [pos] [hard]
+        const int nn = args.size() > 1 ? args[1].getIntValue() : 60;
+        const float pos = args.size() > 2 ? (float) args[2].getDoubleValue() : 0.3f;
+        const float hard = args.size() > 3 ? (float) args[3].getDoubleValue() : 0.5f;
+        const auto& mats = PhysicalChoices::materials();
+        const auto& excs = PhysicalChoices::exciters();
+        std::printf ("%-10s", "peak dB");
+        for (auto& e : excs) std::printf (" %8s", e.substring (0, 8).toRawUTF8());
+        std::printf ("\n");
+        for (int m = 0; m < mats.size(); ++m)
+        {
+            std::printf ("%-10s", mats[m].toRawUTF8());
+            for (int e = 0; e < excs.size(); ++e)
+            {
+                Preset p;
+                p.set ("oscA_engine", (float) engModal);
+                p.set ("oscA_md_material", (float) m);
+                p.set ("oscA_md_exciter", (float) e);
+                p.set ("oscA_md_pos", pos);
+                p.set ("oscA_md_hard", hard);
+                p.set ("oscA_mod_src", 5.0f);
+                p.set ("noise_on", 1.0f);
+                p.set ("noise_level", 0.0f);
+                p.set ("env1_attack", 0.0f); p.set ("env1_sustain", 1.0f); p.set ("env1_release", 0.3f);
+                p.set ("limiter", 0.0f);
+                p.set ("master", 0.0f);
+                proc->applyPreset (p);
+                proc->reset();
+                proc->prepareToPlay (sr, 512);
+                float cpu = 0;
+                const auto a = render (*proc, { { 0.0, 1.0, nn, 0.8f } }, 1.4, sr, cpu);
+                std::printf (" %8.1f", gainToDb (a.getMagnitude (0, a.getNumSamples())));
+            }
+            std::printf ("\n");
+        }
+        return 0;
     }
 
     if (cmd == "bench")
