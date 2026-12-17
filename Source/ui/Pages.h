@@ -72,6 +72,9 @@ private:
         juce::TextButton load { "Load sample" };
         juce::Label capFm, capW1, capW2, capSrc, capUni;
         juce::Array<juce::Component*> wt, an, fm, add, gr;
+        juce::Array<juce::Component*> modal;  // Modal engine controls
+        juce::Array<juce::Component*> chaos;  // Chaos engine controls
+        juce::Array<juce::Component*> spec;   // Spectral engine controls
         Knob *pos, *w1, *w2, *phase, *phaseRand, *uni, *detune, *blend, *width, *drift, *fine, *coarse;
         Switch* retrig;
         int shownEngine = -1;

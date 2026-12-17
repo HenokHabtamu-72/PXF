@@ -565,7 +565,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
     const int eng = (int) value (pre + "engine");
     const int fmWave = (int) value (pre + "fm_wave");
     d.shownEngine = eng;
-    for (auto* arr : { &d.wt, &d.an, &d.fm, &d.add, &d.gr })
+    for (auto* arr : { &d.wt, &d.an, &d.fm, &d.add, &d.gr, &d.modal, &d.chaos, &d.spec })
         for (auto* c : *arr) c->setVisible (false);
 
     auto a = d.holder.getLocalBounds().reduced (10, 4);
@@ -602,6 +602,13 @@ void OscPage::layoutDetail (Detail& d, int osc)
         case engGranular:
             for (int i = 2; i < d.gr.size(); ++i) comps.add (d.gr[i]);
             break;
+
+        case engModal: comps.addArray (d.modal); break;
+
+        case engChaos: comps.addArray (d.chaos); break;
+
+        case engSpectral: comps.addArray (d.spec); break;
+
         default: break;
     }
     for (auto* c : comps) c->setVisible (true);
@@ -636,7 +643,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
 void OscPage::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    static const char* engNames[] = { "WAVETABLE", "ANALOG", "FM", "ADDITIVE", "GRANULAR" };
+    static const char* engNames[] = { "Wavetable", "Analog", "FM", "Additive", "Granular", "Modal", "Chaos", "Spectral" };
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = cards[(size_t) i];
@@ -659,7 +666,7 @@ void OscPage::paint (juce::Graphics& g)
                     juce::Justification::centredLeft, false);
         drawCaption (g, { c.r.getX() + 10, c.r.getBottom() - 28, 120, 24 }, "OUTPUT");
     }
-    const int eng = juce::jlimit (0, 4, (int) value (oscPrefix (selected) + "engine"));
+    const int eng = juce::jlimit (0, (int) kNumEngines - 1, (int) value (oscPrefix (selected) + "engine"));
     drawPanel (g, centre.toFloat(), {}, true);
     {
         const auto f = Fonts::ui (14.0f, true);
