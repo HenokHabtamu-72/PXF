@@ -54,6 +54,7 @@ private:
     std::array<std::atomic<int>, kNumFx> order;
     std::array<bool, kNumFx> wasOn {};
     float sr = 48000.0f;
+    float dcX[2] {}, dcY[2] {}, dcR = 0.9992f;   // DC blocker on the chain input
 };
 
 } // namespace planets

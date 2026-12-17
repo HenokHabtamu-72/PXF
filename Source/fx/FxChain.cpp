@@ -1180,6 +1180,8 @@ std::array<int, kNumFx> FxChain::defaultOrder() noexcept
 void FxChain::prepare (float sampleRate, int maxBlock)
 {
     sr = sampleRate;
+    dcR = 1.0f - 6.2831853f * 6.0f / std::max (8000.0f, sampleRate);   // ~6 Hz
+    dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0.0f;
     for (auto& u : units) u->prepare (sampleRate, maxBlock);
     for (auto& w : wasOn) w = false;
 }
@@ -1187,6 +1189,7 @@ void FxChain::prepare (float sampleRate, int maxBlock)
 void FxChain::reset()
 {
     for (auto& u : units) u->reset();
+    dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0.0f;
 }
 
 std::array<int, kNumFx> FxChain::getOrder() const noexcept
@@ -1248,6 +1251,23 @@ void FxChain::orderFromString (const juce::String& str)
 
 void FxChain::process (float* L, float* R, int n, const ParamView& pv, const FxContext& ctx) noexcept
 {
+    // DC blocker: 1:1 FM, folding and asymmetric drive can all leave a 0 Hz component behind
+    float* ch[2] = { L, R };
+    for (int c = 0; c < 2; ++c)
+    {
+        float x1 = dcX[c], y1 = dcY[c];
+        float* x = ch[c];
+        for (int i = 0; i < n; ++i)
+        {
+            const float y = x[i] - x1 + dcR * y1;
+            x1 = x[i];
+            y1 = y;
+            x[i] = y;
+        }
+        dcX[c] = x1;
+        dcY[c] = y1;
+    }
+
     const auto& ix = ParamRegistry::get().idx();
     for (int k = 0; k < kNumFx; ++k)
     {

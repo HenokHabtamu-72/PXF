@@ -49,6 +49,8 @@ def build():
     drive (p, "Soft", 0.18)
     eq (p, low=(70.0, 1.5))
     mono (p, 0.02)
+    wheel (p, "oscB_level", 0.25)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.0))
     tail (p, 160.0)
 
     # ---------------------------------------------------------------------------------------
@@ -71,6 +73,8 @@ def build():
     phaser (p, rate=0.12, depth=0.6, fb=0.4, stages=4, center=600.0, mix=0.2)
     drive (p, "Asym", 0.2)
     mono (p, 0.03)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.2))
+    wheel (p, "oscB_fine", cents (10))
     tail (p, 170.0)
 
     # ---------------------------------------------------------------------------------------
@@ -92,6 +96,7 @@ def build():
     p.macro (4, "Heat", [("fx_drive_amount", 0.45)])
     drive (p, "Sine Fold", 0.22, mix=0.45)
     mono (p, 0.03)
+    wheel (p, "oscA_fm_index", 0.2)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -114,6 +119,7 @@ def build():
     p.macro (4, "Melt", [("fx_drive_amount", 0.5)])
     drive (p, "Tape", 0.25)
     mono (p, 0.04)
+    wheel (p, "filt1_aux", 0.35)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -136,6 +142,7 @@ def build():
     p.macro (4, "Tape", [("fx_drive_amount", 0.5)])
     drive (p, "Tape", 0.3)
     mono (p, 0.02)
+    wheel (p, "oscB_level", 0.3)
     tail (p, 180.0)
 
     # ---------------------------------------------------------------------------------------
@@ -159,6 +166,8 @@ def build():
     drive (p, "Tube", 0.2)
     ott (p, mix=0.25)
     mono (p, 0.03)
+    wheel (p, "oscA_detune", 0.12)
+    wheel (p, "filt1_res", 0.15)
     tail (p, 150.0)
 
     # ---------------------------------------------------------------------------------------
@@ -201,6 +210,7 @@ def build():
     p.macro (4, "Glide", [("glide", 0.3)])
     drive (p, "Soft", 0.15)
     mono (p, 0.07)
+    wheel (p, "oscA_fm_index", 0.25)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -222,6 +232,7 @@ def build():
     p.macro (4, "Stone", [("fx_drive_amount", 0.45)])
     drive (p, "Hard", 0.15, mix=0.6)
     mono (p, 0.0)
+    wheel (p, "filt2_cutoff", p.octs ("filt2_cutoff", 1.0))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -242,6 +253,7 @@ def build():
     p.macro (3, "Bright", [("filt1_cutoff", p.octs ("filt1_cutoff", 1.5))])
     p.macro (4, "Echo", [("fx_delay_mix", 0.25)])
     echo (p, "1/8D", fb=0.25, mix=0.08, hp=300.0, lp=4000.0)
+    wheel (p, "oscA_pos", 0.3)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -262,6 +274,7 @@ def build():
     p.macro (4, "Shift", [("fx_shift_freq", 0.25)])
     shift (p, "Shift Up", freq=3.0, stereo=0.6, mix=0.25)
     mono (p, 0.02)
+    wheel (p, "oscA_warp1_amt", 0.3)
     tail (p, 150.0)
 
     # ---------------------------------------------------------------------------------------
@@ -285,6 +298,7 @@ def build():
     p.macro (4, "Gust", [("orb1_ecc", 0.2)], value=0.7)
     space (p, "Space", mix=0.12, decay=2.0, lowcut=400.0)
     mono (p, 0.03)
+    wheel (p, "noise_level", 0.25)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -306,6 +320,7 @@ def build():
     p.macro (4, "Space", [("fx_atmos_mix", 0.25)])
     space (p, "Plate", mix=0.08, decay=1.5, lowcut=500.0)
     mono (p, 0.05)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.2))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -326,6 +341,7 @@ def build():
     p.v ("oscA_warp1", "Quantize")
     chorus (p, mix=0.2, rate=0.4)
     mono (p, 0.02)
+    wheel (p, "oscA_warp1_amt", 0.35)
     tail (p, 180.0)
 
     # ---------------------------------------------------------------------------------------
@@ -347,6 +363,7 @@ def build():
     drive (p, "Diode", 0.35)
     echo (p, "1/8D", fb=0.3, mix=0.12, hp=400.0, lp=3500.0)
     mono (p, 0.06)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.5))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -368,6 +385,7 @@ def build():
     p.macro (4, "Haze", [("fx_chorus_mix", 0.4)])
     chorus (p, mix=0.12, rate=0.3, depth=0.5)
     mono (p, 0.08)
+    wheel (p, "oscA_pos", 0.3)
     tail (p, 170.0)
 
     # ---------------------------------------------------------------------------------------
@@ -386,6 +404,7 @@ def build():
     p.macro (4, "Glide", [("glide", 0.35)])
     drive (p, "Tube", 0.4)
     mono (p, 0.06)
+    wheel (p, "fx_drive_amount", 0.3)
     tail (p, 200.0)
 
     # ---------------------------------------------------------------------------------------
@@ -408,6 +427,7 @@ def build():
     p.macro (4, "Width", [("fx_chorus_mix", 0.35)])
     chorus (p, mix=0.1)
     mono (p, 0.03)
+    wheel (p, "oscB_add_shimmer", 0.4)
     tail (p, 160.0)
 
     # ---------------------------------------------------------------------------------------
@@ -428,6 +448,7 @@ def build():
     p.macro (4, "Heat", [("fx_drive_amount", 0.4), ("filt1_drive", 0.3)])
     drive (p, "Tube", 0.15)
     mono (p, 0.03)
+    wheel (p, "oscB_fine", cents (10))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -449,6 +470,7 @@ def build():
     fxfilter (p, "LP 24", 2600.0, res=0.15)
     p.order ("drive", "filter")
     mono (p, 0.03)
+    wheel (p, "fx_filter_cutoff", 0.12)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -468,6 +490,7 @@ def build():
     p.macro (4, "Tone", [("filt1_cutoff", p.octs ("filt1_cutoff", 1.5))])
     drive (p, "Hard", 0.2, mix=0.6)
     mono (p, 0.02)
+    wheel (p, "oscA_warp1_amt", 0.3)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -487,6 +510,8 @@ def build():
     chorus (p, mix=0.35, rate=0.35, depth=0.5)
     drive (p, "Soft", 0.12)
     mono (p, 0.04)
+    wheel (p, "fx_chorus_mix", 0.3)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 0.8))
     tail (p, 200.0)
 
     # ---------------------------------------------------------------------------------------
@@ -507,6 +532,7 @@ def build():
     chorus (p, mix=0.12, rate=0.5)
     drive (p, "Tube", 0.15)
     echo (p, "1/8D", fb=0.22, mix=0.08, hp=350.0)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.5))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -528,6 +554,7 @@ def build():
     p.macro (4, "Doom", [("fx_drive_amount", 0.45), ("filt1_cutoff", p.octs ("filt1_cutoff", -0.8))])
     drive (p, "Tube", 0.2)
     mono (p, 0.04)
+    wheel (p, "oscA_warp1_amt", 0.3)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -547,6 +574,7 @@ def build():
     p.macro (4, "Spin", [("filt1_res", 0.15)], value=0.6)
     gate (p, "Stutter", "1/16", depth=0.85, smooth=0.15)
     mono (p, 0.0)
+    wheel (p, "oscA_an_pw", 0.3)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -566,6 +594,7 @@ def build():
     p.macro (4, "Glow", [("filt1_cutoff", p.octs ("filt1_cutoff", 1.5)), ("fx_drive_amount", 0.3)])
     drive (p, "Soft", 0.12)
     mono (p, 0.03)
+    wheel (p, "filt1_cutoff", p.octs ("filt1_cutoff", 1.0))
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -585,6 +614,7 @@ def build():
     p.macro (4, "Smear", [("lfo1_smooth", 0.5)])
     drive (p, "Bitcrush", 0.25, mix=0.3)
     mono (p, 0.02)
+    wheel (p, "oscA_pos", 0.3)
     tail (p)
 
     # ---------------------------------------------------------------------------------------
@@ -607,6 +637,7 @@ def build():
     p.macro (4, "Phase", [("fx_phaser_mix", 0.45)])
     phaser (p, rate=0.2, depth=0.5, fb=0.3, mix=0.2)
     mono (p, 0.03)
+    wheel (p, "noise_level", 0.25)
     tail (p)
 
     # ---------------------------------------------------------------------------------------

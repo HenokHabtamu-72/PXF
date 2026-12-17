@@ -200,6 +200,11 @@ class Preset:
             for i in self.macros:
                 if i not in used:
                     raise ValueError ("%s: macro %d (%s) has no routes" % (self.name, i, self.macros[i]))
+            for i in range (1, 5):
+                if i not in self.macros:
+                    raise ValueError ("%s: macros 1-4 must all be named" % self.name)
+            if not any (s == "mw" or via == "mw" for s, d, a, bi, via, c in self.mods):
+                raise ValueError ("%s: nothing on the mod wheel" % self.name)
         # every LFO/orbit/env used as a source must be configured sensibly: just make sure the
         # sources exist; envelopes 2-4 default to a usable ADSR.
         for s, d, a, bi, via, c in self.mods:
@@ -467,6 +472,11 @@ def expr (p, cut="filt1_cutoff", vel=0.8, at=0.6, wheel=None):
     if wheel:
         p.m ("mw", cut, p.octs (cut, wheel))
     return p
+
+
+def wheel (p, dest, amt, bi=False):
+    """Mod wheel route; amt in normalised units (see p.octs / p.to for frequency targets)."""
+    return p.m ("mw", dest, amt, bi)
 
 
 def cents (c):
