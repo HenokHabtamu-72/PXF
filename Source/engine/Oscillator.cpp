@@ -287,7 +287,7 @@ namespace
                         if (analogSeg == 2)
                         {
                             const float sawV = Wavetable::read (sawF, size, q);
-                            const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (q + pulseW)) - (2.0f * pulseW - 1.0f);
+                            const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (q + pulseW));  // difference of two zero-mean saws: already DC-free
                             s = sawV + ft * (pulse - sawV);
                         }
                         else s = readFrames (A, B, size, q, ft);
@@ -302,7 +302,7 @@ namespace
                     if (Analog && analogSeg == 2)
                     {
                         const float sawV = Wavetable::read (sawF, size, pp);
-                        const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (pp + pulseW)) - (2.0f * pulseW - 1.0f);
+                        const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (pp + pulseW));  // difference of two zero-mean saws: already DC-free
                         s = sawV + ft * (pulse - sawV);
                     }
                     else s = readFrames (A, B, size, pp, ft);
@@ -620,7 +620,7 @@ void Sub::render (SubState& st, const Wavetable* basic, int shape, float hz, flo
         const float w = 0.75f;
         for (int i = 0; i < n; ++i)
         {
-            mono[i] = Wavetable::read (saw, size, ph) - Wavetable::read (saw, size, wrap01 (ph + w)) - (2.0f * w - 1.0f);
+            mono[i] = Wavetable::read (saw, size, ph) - Wavetable::read (saw, size, wrap01 (ph + w));  // zero-mean, like the analog pulse
             ph += inc; if (ph >= 1.0f) ph -= 1.0f;
         }
     }
