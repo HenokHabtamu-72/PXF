@@ -51,3 +51,7 @@ $RECYCLE.BIN/
 
 # ---- local agent worktrees ----
 .claude/
+
+# ---- python ----
+__pycache__/
+*.pyc

@@ -287,7 +287,7 @@ namespace
                         if (analogSeg == 2)
                         {
                             const float sawV = Wavetable::read (sawF, size, q);
-                            const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (q + pulseW)) - (2.0f * pulseW - 1.0f);
+                            const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (q + pulseW));  // difference of two zero-mean saws: already DC-free
                             s = sawV + ft * (pulse - sawV);
                         }
                         else s = readFrames (A, B, size, q, ft);
@@ -302,7 +302,7 @@ namespace
                     if (Analog && analogSeg == 2)
                     {
                         const float sawV = Wavetable::read (sawF, size, pp);
-                        const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (pp + pulseW)) - (2.0f * pulseW - 1.0f);
+                        const float pulse = sawV - Wavetable::read (sawF, size, wrap01 (pp + pulseW));  // difference of two zero-mean saws: already DC-free
                         s = sawV + ft * (pulse - sawV);
                     }
                     else s = readFrames (A, B, size, pp, ft);

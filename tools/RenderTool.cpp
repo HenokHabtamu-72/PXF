@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "planets/PlanetRenderer.h"
 #include "presets/HeadlessSynth.h"
+#include "engine/ModMatrix.h"
 #include "ui/KnobRenderer.h"
 
 using namespace planets;
@@ -10,6 +11,22 @@ using namespace planets;
 namespace
 {
 struct Note { double start, len; int note; float vel; };
+
+// A transport that starts at bar 1 for every render, so tempo-synced LFOs, orbits, gates and the
+// arpeggiator line up the same way whatever was rendered before.
+struct RenderHead : juce::AudioPlayHead
+{
+    double ppq = 0.0, bpm = 120.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setBpm (bpm);
+        p.setPpqPosition (ppq);
+        p.setIsPlaying (true);
+        return p;
+    }
+};
+RenderHead renderHead;
 
 std::vector<Note> phraseFor (const juce::String& cat)
 {
@@ -20,7 +37,17 @@ std::vector<Note> phraseFor (const juce::String& cat)
         for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.5, 0.42, seq[i], i % 2 ? 0.7f : 0.95f });
         n.push_back ({ 4.2, 1.6, 31, 0.9f });
     }
-    else if (cat == "Leads" || cat == "Plucks" || cat == "Keys" || cat == "Arps")
+    else if (cat == "Arps")
+    {
+        // a held chord: the arpeggiator and the gates make the rhythm
+        const int chord[] = { 48, 55, 60, 63, 67 };
+        for (int c : chord) n.push_back ({ 0.0, 4.0, c, 0.85f });
+    }
+    else if (cat == "FX")
+    {
+        n.push_back ({ 0.0, 4.0, 48, 0.9f });
+    }
+    else if (cat == "Leads" || cat == "Plucks" || cat == "Keys")
     {
         const int seq[] = { 60, 63, 67, 70, 72, 70, 67, 63 };
         for (int i = 0; i < 8; ++i) n.push_back ({ i * 0.375, 0.3, seq[i], 0.85f });
@@ -37,7 +64,7 @@ std::vector<Note> phraseFor (const juce::String& cat)
 
 struct Stats
 {
-    float peakDb = -120, rmsDb = -120, dc = 0, centroidStd = 0, levelStd = 0, corr = 1, cpu = 0;
+    float peakDb = -120, rmsDb = -120, dc = 0, centroidStd = 0, levelStd = 0, corr = 1, cpu = 0, tailDb = -120;
     bool bad = false;
 };
 
@@ -62,6 +89,13 @@ Stats analyse (const juce::AudioBuffer<float>& b, double sr, double heldEnd)
     s.rmsDb = gainToDb ((float) std::sqrt (sum2 / std::max (1, heldN)));
     s.dc = (float) (sumDc / std::max (1, N));
     s.corr = (float) (sLR / std::sqrt (std::max (1e-12, sLL * sRR)));
+    {
+        // level of the last half second: long after the notes end, a tail that is still growing is runaway feedback
+        const int t0 = std::max (0, N - (int) (0.5 * sr));
+        double e = 0;
+        for (int i = t0; i < N; ++i) if (std::isfinite (L[i]) && std::isfinite (R[i])) e += 0.5 * (L[i] * L[i] + R[i] * R[i]);
+        s.tailDb = gainToDb ((float) std::sqrt (e / std::max (1, N - t0)));
+    }
 
     // spectral centroid + level per 2048-sample frame over the held part
     juce::dsp::FFT fft (11);
@@ -142,16 +176,36 @@ void writeSpectrogram (const juce::AudioBuffer<float>& b, double sr, const juce:
         png.writeImageToStream (img, *os);
 }
 
+// A preset saved as XML (Preset::toTree layout). An LFO whose points read "lib:N" uses library shape N.
+bool loadPresetXml (const juce::File& f, Preset& out)
+{
+    auto xml = juce::XmlDocument::parse (f);
+    if (xml == nullptr) return false;
+    const auto t = juce::ValueTree::fromXml (*xml);
+    if (! t.isValid()) return false;
+    out = Preset::fromTree (t);
+    const auto lfos = t.getChildWithName ("LFOS");
+    for (int i = 0; i < kNumLfos && i < lfos.getNumChildren(); ++i)
+    {
+        const auto pts = lfos.getChild (i).getProperty ("pts").toString();
+        if (pts.startsWith ("lib:")) out.lfo[(size_t) i] = LfoShapes::library (pts.substring (4).getIntValue());
+    }
+    out.factory = true;
+    return true;
+}
+
 juce::AudioBuffer<float> render (PlanetsProcessor& proc, const std::vector<Note>& notes, double seconds, double sr, float& cpu)
 {
     const int total = (int) (seconds * sr);
     juce::AudioBuffer<float> out (2, total);
     juce::AudioBuffer<float> buf (2, 512);
     juce::MidiBuffer midi;
+    proc.setPlayHead (&renderHead);
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     for (int pos = 0; pos < total; pos += 512)
     {
         const int n = std::min (512, total - pos);
+        renderHead.ppq = (double) pos / sr * renderHead.bpm / 60.0;
         buf.setSize (2, n, false, false, true);
         midi.clear();
         for (auto& nt : notes)
@@ -180,7 +234,25 @@ int main (int argc, char* argv[])
     auto proc = std::make_unique<PlanetsProcessor>();
     proc->setPlayConfigDetails (0, 2, sr, 512);
     proc->prepareToPlay (sr, 512);
-    const auto& presets = PresetLibrary::factory();
+    const auto& factoryPresets = PresetLibrary::factory();
+    // "analyze|wav <dir> <file.xml|folder of xml>" works on presets saved as XML instead of the factory list
+    std::vector<Preset> xmlPresets;
+    if ((cmd == "analyze" || cmd == "wav") && args.size() > 2 && (args[2].endsWith (".xml") || juce::File (args[2]).isDirectory()))
+    {
+        juce::Array<juce::File> files;
+        const juce::File src (args[2]);
+        if (src.isDirectory()) files = src.findChildFiles (juce::File::findFiles, false, "*.xml");
+        else files.add (src);
+        files.sort();
+        for (auto& f : files)
+        {
+            Preset p;
+            if (loadPresetXml (f, p)) xmlPresets.push_back (p);
+            else std::fprintf (stderr, "could not read %s\n", f.getFullPathName().toRawUTF8());
+        }
+        args.set (2, {});
+    }
+    const auto& presets = xmlPresets.empty() ? factoryPresets : xmlPresets;
 
     if (cmd == "params")
     {
@@ -208,12 +280,13 @@ int main (int argc, char* argv[])
         outDir.createDirectory();
         const bool writeFiles = cmd == "wav";
         const juce::String only = args.size() > 2 ? args[2] : juce::String();
-        std::printf ("%-4s %-28s %-8s %7s %7s %6s %6s %6s %5s %6s %s\n", "idx", "name", "cat", "peak", "rms", "cent", "lvl", "corr", "cpu", "dc", "flags");
+        std::printf ("%-4s %-28s %-8s %7s %7s %6s %6s %6s %5s %6s %6s %s\n", "idx", "name", "cat", "peak", "rms", "cent", "lvl", "corr", "cpu", "dc", "tail", "flags");
         float worstCpu = 0;
         for (size_t i = 0; i < presets.size(); ++i)
         {
             const auto& p = presets[i];
-            if (only.isNotEmpty() && ! p.name.containsIgnoreCase (only) && juce::String ((int) i) != only) continue;
+            if (only.startsWithChar ('#')) { if (only.substring (1).getIntValue() != (int) i) continue; }
+            else if (only.isNotEmpty() && ! p.name.containsIgnoreCase (only) && juce::String ((int) i) != only) continue;
             proc->applyPreset (p);
             proc->reset();
             proc->prepareToPlay (sr, 512);
@@ -230,8 +303,9 @@ int main (int argc, char* argv[])
             if (s.rmsDb < -30.0f) flags << "QUIET ";
             if (std::abs (s.dc) > 0.01f) flags << "DC ";
             if (s.centroidStd < 0.05f && s.levelStd < 0.8f) flags << "STATIC ";
-            std::printf ("%-4d %-28s %-8s %7.1f %7.1f %6.2f %6.2f %6.2f %5.3f %6.3f %s\n", (int) i, p.name.toRawUTF8(), p.category.toRawUTF8(),
-                         s.peakDb, s.rmsDb, s.centroidStd, s.levelStd, s.corr, cpu, s.dc, flags.toRawUTF8());
+            if (s.tailDb > s.rmsDb - 1.0f) flags << "RUNAWAY ";
+            std::printf ("%-4d %-28s %-8s %7.1f %7.1f %6.2f %6.2f %6.2f %5.3f %6.3f %6.1f %s\n", (int) i, p.name.toRawUTF8(), p.category.toRawUTF8(),
+                         s.peakDb, s.rmsDb, s.centroidStd, s.levelStd, s.corr, cpu, s.dc, s.tailDb, flags.toRawUTF8());
             std::fflush (stdout);
             if (writeFiles)
             {
