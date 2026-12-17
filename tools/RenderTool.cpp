@@ -498,6 +498,8 @@ int main (int argc, char* argv[])
             snap ("browser_nothing");
         }
         return ok ? 0 : 1;
+    }
+
     if (cmd == "modalscan")
     {
         // loudness of one Modal note for every material and exciter: modalscan [note] [pos] [hard]
