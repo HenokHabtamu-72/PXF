@@ -31,7 +31,7 @@ namespace Choices
                                            "Phaser", "Dual Peak", "Morph" };
         return a;
     }
-    const juce::StringArray& lfoTypes()     { static const juce::StringArray a { "Shape", "S&H", "Smooth Random", "Drift" }; return a; }
+    const juce::StringArray& lfoTypes()     { static const juce::StringArray a { "Shape", "S&H", "Smooth Random", "Drift", "Lorenz", "Rossler", "Brownian", "Markov", "Evolve" }; return a; }
     const juce::StringArray& lfoModes()     { static const juce::StringArray a { "Free", "Retrig", "Envelope" }; return a; }
     const juce::StringArray& orbitOutputs() { static const juce::StringArray a { "X", "Y", "Distance", "Speed", "Eclipse", "Depth" }; return a; }
     const juce::StringArray& orbitLocks()   { static const juce::StringArray a { "Free", "Laplace 1:2:4:8", "Harmonic 1:2:3:4", "Fifths 2:3:4:6", "Golden" }; return a; }
@@ -73,7 +73,8 @@ const juce::StringArray& ParamRegistry::modSourceNames()
                                        "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8",
                                        "Orbit 1", "Orbit 2", "Orbit 3", "Orbit 4",
                                        "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",
-                                       "Velocity", "Note", "Mod Wheel", "Pitch Bend", "Aftertouch", "Random", "Gate", "Constant" };
+                                       "Velocity", "Note", "Mod Wheel", "Pitch Bend", "Aftertouch", "Random", "Gate", "Constant",
+                                       "Motion 1", "Motion 2", "Chaos X", "Chaos Y", "Follower", "Interval", "Energy" };
     return a;
 }
 
@@ -83,7 +84,8 @@ const juce::StringArray& ParamRegistry::modSourceShortNames()
                                        "LFO1", "LFO2", "LFO3", "LFO4", "LFO5", "LFO6", "LFO7", "LFO8",
                                        "ORB1", "ORB2", "ORB3", "ORB4",
                                        "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8",
-                                       "VEL", "NOTE", "MW", "PB", "AT", "RND", "GATE", "ONE" };
+                                       "VEL", "NOTE", "MW", "PB", "AT", "RND", "GATE", "ONE",
+                                       "MOTION1", "MOTION2", "CHAOS X", "CHAOS Y", "FOLLOW", "INTERVAL", "ENERGY" };
     return a;
 }
 

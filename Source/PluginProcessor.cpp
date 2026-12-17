@@ -92,6 +92,7 @@ juce::ValueTree PlanetsProcessor::extraState() const
     for (int i = 0; i < kNumMacros; ++i) m.setProperty ("m" + juce::String (i + 1), getMacroName (i), nullptr);
     x.appendChild (m, nullptr);
     x.setProperty ("fxorder", engine.fx.orderToString(), nullptr);
+    x.setProperty ("motion", engine.modx.motion.toString(), nullptr);
     x.setProperty ("preset", currentPresetName, nullptr);
     x.setProperty ("category", currentPresetCategory, nullptr);
     x.setProperty ("factoryIndex", currentFactoryIndex, nullptr);
@@ -114,6 +115,7 @@ void PlanetsProcessor::loadExtraState (const juce::ValueTree& x)
     for (int i = 0; i < kNumMacros; ++i)
         setMacroName (i, m.getProperty ("m" + juce::String (i + 1), "Macro " + juce::String (i + 1)).toString());
     engine.fx.orderFromString (x.getProperty ("fxorder").toString());
+    engine.modx.motion.fromString (x.getProperty ("motion").toString());
     currentPresetName = x.getProperty ("preset", "Init").toString();
     currentPresetCategory = PresetLibrary::normaliseCategory (x.getProperty ("category", "Synths").toString());
     currentFactoryIndex = (int) x.getProperty ("factoryIndex", -1);
@@ -216,6 +218,7 @@ Preset PlanetsProcessor::captureState (const juce::String& name, const juce::Str
     for (int l = 0; l < kNumLfos; ++l) p.lfo[(size_t) l] = engine.lfoShapes.getPoints (l);
     for (int i = 0; i < kNumMacros; ++i) p.macroNames[(size_t) i] = getMacroName (i);
     p.fxOrder = engine.fx.orderToString();
+    p.motion = engine.modx.motion.toString();
     return p;
 }
 
