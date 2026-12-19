@@ -14,6 +14,7 @@ void Spectral::fill (const ParamView& pv, int osc, const SpectralGlobal&, Spectr
     {
         out.count = pv.geti (i.spPartials);
         out.arrange = pv.geti (i.spArrange);
+        out.seed = pv.geti (i.spSeed);
         out.freeze = pv.on (i.spFreeze);
         out.stretch = pv.get (i.spStretch); out.shift = pv.get (i.spShift);
         out.odd = pv.get (i.spOddEven); out.tilt = pv.get (i.spTilt);
@@ -168,7 +169,7 @@ void Spectral::partials (const OscBlock& p, float pos, float hz, float sr, float
         if (c.arrange == 1) std::reverse (map, map + c.count);
         if (c.arrange == 2)
         {
-            Rng random (0x3743ab1u);
+            Rng random (0x3743ab1u ^ (0x9e3779b9u * (uint32_t) (c.seed - 1)));
             for (int k = c.count-1; k > 0; --k)
                 std::swap (map[k], map[random.nextU() % (uint32_t) (k+1)]);
         }

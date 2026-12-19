@@ -300,6 +300,14 @@ int main (int argc, char* argv[])
 
     if (cmd == "lab-test" && args.size() > 1)
     {
+        const auto& registry = ParamRegistry::get();
+        for (int i = 0; i < registry.size(); ++i)
+            for (int j = 0; j < i; ++j)
+                if (registry.def (i).name == registry.def (j).name)
+                {
+                    std::printf ("Duplicate host parameter: %s\n", registry.def (i).name.toRawUTF8());
+                    return 8;
+                }
         lab::Search job;
         job.anchor = presets[58];
         Rng first (10), second (10);

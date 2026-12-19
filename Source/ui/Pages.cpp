@@ -145,7 +145,7 @@ void OscDisplay::refresh()
                                   "gr_src", "gr_pos", "gr_size", "gr_spray", "gr_density", "add_partials", "add_tilt", "add_oddeven",
                                   "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer",
                                   "sp_partials", "sp_stretch", "sp_shift", "sp_oddeven", "sp_tilt", "sp_formant",
-                                  "sp_fshift", "sp_arrange", "sp_arr_amt", "sp_morph", "sp_btable", "sp_bpos",
+                                  "sp_fshift", "sp_seed", "sp_arrange", "sp_arr_amt", "sp_morph", "sp_btable", "sp_bpos",
                                   "ch_system", "ch_order", "ch_ratio", "ch_couple", "ch_drive", "ch_noise", "ch_feedback", "ch_proj" };
     float h = 0.0f, k = 1.0f;
     for (auto* key : keys) { h += pv (key) * k; k += 1.37f; }
@@ -216,6 +216,7 @@ void OscDisplay::paint (juce::Graphics& g)
             c.target = proc.engine.lookup ((int) pv ("sp_btable"));
             c.count = (int) pv ("sp_partials"); c.tilt = pv ("sp_tilt"); c.odd = pv ("sp_oddeven");
             c.shift = pv ("sp_shift"); c.stretch = pv ("sp_stretch"); c.arrange = (int) pv ("sp_arrange");
+            c.seed = (int) pv ("sp_seed");
             c.amount = pv ("sp_arr_amt"); c.morph = pv ("sp_morph"); c.posB = pv ("sp_bpos");
             c.lock = pv ("sp_formant"); c.formant = pv ("sp_fshift");
             float amps[64], hz[64];
@@ -601,7 +602,7 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
                    control ("sp_scan","Scan"), control ("sp_twarp","Time warp"), control ("sp_formant","Lock"),
                    control ("sp_fshift","Formant"), control ("sp_arr_amt","Amount"), &addChoice (d.holder, pre + "sp_arrange"),
                    &addSwitch (d.holder, pre + "sp_freeze","Freeze"), &addChoice (d.holder, pre + "sp_btable"),
-                   control ("sp_bpos","B position"), control ("sp_morph","Morph") };
+                   control ("sp_bpos","B position"), control ("sp_morph","Morph"), control ("sp_seed","Seed") };
         for (auto* item : d.spec) item->setVisible (false);
         d.chaos = { &addKnob (d.holder, pre + "ch_order", "Chaos"), &addKnob (d.holder, pre + "ch_proj", "Projection"),
                     &addKnob (d.holder, pre + "ch_couple", "Coupling"), &addKnob (d.holder, pre + "ch_ratio", "Twin tune"),
@@ -812,6 +813,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
         auto second = rows23.withHeight (74);
         for (int i = 9; i < 14; ++i) d.spec[i]->setBounds (second.removeFromLeft (64));
         d.spec[14]->setBounds (second.removeFromLeft (132).withSizeKeepingCentre (126,22));
+        d.spec[19]->setBounds (second.removeFromLeft (64));
         d.spec[15]->setBounds (second.removeFromLeft (96).withSizeKeepingCentre (90,22));
         auto third = rows23.withHeight (74).translated (0,74);
         d.spec[16]->setBounds (third.removeFromLeft (224).withSizeKeepingCentre (218,22));
@@ -933,6 +935,7 @@ void OscPage::refresh()
     const auto pre = oscPrefix (selected);
     const int eng = (int) value (pre + "engine");
     const int wave = (int) value (pre + "fm_wave");
+    if (eng == engSpectral) d.spec[19]->setEnabled ((int) value (pre + "sp_arrange") == 2);
     if (eng != d.shownEngine || (eng == engFm && wave != lastWave))
     {
         lastWave = wave;

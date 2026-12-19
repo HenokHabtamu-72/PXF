@@ -47,7 +47,7 @@ void registerSpectralParams (ParamBuilder& b, SpectralParamIdx& ix)
         o.spStretch  = b.F (p + "sp_stretch", n + "Spectral Stretch", -1, 1, 0, Disp::Bipolar);
         o.spShift    = b.F (p + "sp_shift", n + "Spectral Shift", -1, 1, 0, Disp::Bipolar);
         o.spOddEven  = b.F (p + "sp_oddeven", n + "Spectral Odd / Even", -1, 1, 0, Disp::Bipolar);
-        o.spTilt     = b.F (p + "sp_tilt", n + "Spectral Tilt", -1, 1, 0, Disp::Bipolar);
+        o.spTilt     = b.F (p + "sp_tilt", n + "Partial Tilt", -1, 1, 0, Disp::Bipolar);
         o.spNoise    = b.F (p + "sp_noise", n + "Spectral Noise", -1, 1, 0, Disp::Bipolar);
         o.spFormant  = b.F (p + "sp_formant", n + "Formant Lock", 0, 1, 0, Disp::Percent);
         o.spFShift   = b.F (p + "sp_fshift", n + "Formant Shift", -2, 2, 0, Disp::Octaves);
@@ -67,6 +67,12 @@ void registerSpectralParams (ParamBuilder& b, SpectralParamIdx& ix)
         b.group = juce::String ("OSC ") + letters[i];
         ix.osc[(size_t) i].spAttack = b.F (juce::String ("osc") + letters[i] + "_sp_attack",
                                             b.group + " Transients", -1, 1, 0, Disp::Bipolar);
+    }
+    for (int i = 0; i < kNumOsc; ++i)
+    {
+        b.group = juce::String ("OSC ") + letters[i];
+        ix.osc[(size_t) i].spSeed = b.I (juce::String ("osc") + letters[i] + "_sp_seed",
+                                         juce::String ("Osc ") + letters[i] + " Shuffle Seed", 1, 999, 1);
     }
     b.group = savedGroup;
     b.voice = savedVoice;

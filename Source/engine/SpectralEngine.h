@@ -12,7 +12,7 @@ class Wavetable;
 struct SpectralOscBlock
 {
     const Wavetable* target = nullptr;
-    int count = 48, arrange = 0;
+    int count = 48, arrange = 0, seed = 1;
     bool freeze = false;
     float stretch = 0, shift = 0, odd = 0, tilt = 0, breath = 0, lock = 0, formant = 0;
     float amount = 0, scan = 0, warp = 0, decay = 0, morph = 0, posB = 0, attack = 0;
