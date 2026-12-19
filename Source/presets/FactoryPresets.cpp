@@ -5365,7 +5365,9 @@ const FTrim kTrims[] = {
     { "Bowed Ring", -2.0f },
     { "Breathing Node", -1.6f },
     { "Callisto Marimba", 6.8f },
+    { "Copper Wake", -1.2f },
     { "Energy Arp", 1.1f },
+    { "Folded Horizon", 0.5f },
     { "Follower Tines", 1.0f },
     { "Glass Harmonica", -5.4f },
     { "Golden Ratio Bells", 2.4f },
@@ -5375,12 +5377,18 @@ const FTrim kTrims[] = {
     { "Kalimba Drift", 4.1f },
     { "Lorenz Cathedral", -1.5f },
     { "Markov Garden", -0.7f },
+    { "Oblique Piano", 2.2f },
     { "Prime Scrape", 6.0f },
+    { "Red Spot Radio", 6.2f },
     { "Resonant Comet", -1.2f },
     { "Self-Evolving Bell", -0.9f },
     { "Skin Bass", 0.4f },
+    { "Skipping Stones", 7.4f },
+    { "Solar Whistle", -0.4f },
     { "Steel Drum Moon", 4.0f },
+    { "Sulfur Vent", 2.5f },
     { "Sympathetic Moon", 3.2f },
+    { "Tidal Ratchet", 7.7f },
 };
 
 void applyTrim (Preset& p, float db)
@@ -5402,8 +5410,8 @@ std::vector<Preset> build()
     for (const auto& d : kFactory) out.push_back (make (d));
     const size_t firstExtra = out.size();
     addPhysicalPresets (out);
-    addSpectralPresets (out);
     addModulationPresets (out);
+    addSpectralPresets (out);
     for (size_t i = firstExtra; i < out.size(); ++i)
         for (const auto& t : kTrims)
             if (out[i].name == t.name) applyTrim (out[i], t.db);

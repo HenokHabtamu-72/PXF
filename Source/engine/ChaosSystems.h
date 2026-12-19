@@ -225,7 +225,7 @@ inline void rk4 (int sys, float* s, float p, float u, float h, float cosF0, floa
 inline bool sane (const float* s) noexcept
 {
     const float m = std::max (std::abs (s[0]), std::max (std::abs (s[1]), std::abs (s[2])));
-    return m < 1.0e4f;   // also false for NaN
+    return std::isfinite (s[1]) && std::isfinite (s[2]) && m < 1.0e4f;   // also false for NaN
 }
 
 inline const char* name (int sys) noexcept

@@ -106,7 +106,8 @@ void OscDisplay::refresh()
 {
     static const char* keys[] = { "engine", "table", "pos", "an_shape", "an_pw", "fm_ratio", "fm_index", "fm_fb", "fm_wave",
                                   "gr_src", "gr_pos", "gr_size", "gr_spray", "gr_density", "add_partials", "add_tilt", "add_oddeven",
-                                  "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer" };
+                                  "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer",
+                                  "ch_system", "ch_order", "ch_ratio", "ch_couple", "ch_drive", "ch_noise", "ch_feedback", "ch_proj" };
     float h = 0.0f, k = 1.0f;
     for (auto* key : keys) { h += pv (key) * k; k += 1.37f; }
     static const char* modalKeys[] = { "md_material", "md_exciter", "md_morph", "md_stiff", "md_decay", "md_bright", "md_pos",
@@ -145,6 +146,36 @@ void OscDisplay::paint (juce::Graphics& g)
             break;
         case engAdditive: paintAdditive (g, r); break;
         case engGranular: paintGrains (g, r); break;
+        case engChaos:
+        {
+            OscBlock block;
+            block.engine = engChaos;
+            block.pitch = 69;
+            auto& c = block.spec;
+            c.system = (int) pv ("ch_system");
+            c.order = pv ("ch_order"); c.noise = pv ("ch_noise");
+            c.couple = pv ("ch_couple"); c.ratio = pv ("ch_ratio");
+            c.proj = pv ("ch_proj"); c.feedback = pv ("ch_feedback"); c.drive = pv ("ch_drive");
+            SpectralOscState st;
+            Spectral::noteOn (st, block);
+            st.rng.seed (108);
+            float wave[2048], scratch[2048] {};
+            Spectral::render (st, block, 35200, 2048, nullptr, scratch, scratch, wave);
+            juce::Path trace;
+            auto box = r.reduced (16);
+            for (int i = 256; i < 2048; ++i)
+            {
+                const float x = box.getCentreX() + box.getWidth() * 0.49f * fastTanh (wave[i] * 1.5f);
+                const float y = box.getCentreY() - box.getHeight() * 0.49f * fastTanh (wave[i-20] * 1.5f);
+                if (i == 256) trace.startNewSubPath (x, y); else trace.lineTo (x, y);
+            }
+            g.setColour (theme().accent2);
+            g.strokePath (trace, juce::PathStrokeType (1.1f));
+            g.setColour (wellText());
+            g.setFont (Fonts::mono (12));
+            g.drawText ("Phase portrait", getLocalBounds().reduced (12), juce::Justification::topLeft);
+            break;
+        }
         case engModal: paintModal (g, r); break;
         default: paintCycle (g, r, engine); break;
     }
@@ -419,7 +450,6 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         auto& c = cards[(size_t) i];
         c.on = &addSwitch (*this, pre + "on");
         c.engine = &addChoice (*this, pre + "engine");
-        c.engine->setItemEnabled (engChaos + 1, false);
         c.engine->setItemEnabled (engSpectral + 1, false);
         c.level = &addKnob (*this, pre + "level", "Level");
         c.pan = &addKnob (*this, pre + "pan", "Pan");
@@ -476,6 +506,13 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         d.coarse = &addKnob (d.holder, pre + "coarse", "Pitch");
         d.classic = { d.warp1, d.w1, d.warp2, d.w2, &d.capW1, &d.capW2, d.phase, d.phaseRand, d.retrig,
                       d.uni, d.detune, d.blend, d.width, d.uniMode, &d.capUni, d.drift };
+
+        d.chaos = { &addKnob (d.holder, pre + "ch_order", "Chaos"), &addKnob (d.holder, pre + "ch_proj", "Projection"),
+                    &addKnob (d.holder, pre + "ch_couple", "Coupling"), &addKnob (d.holder, pre + "ch_ratio", "Twin tune"),
+                    &addKnob (d.holder, pre + "ch_drive", "Drive"), &addKnob (d.holder, pre + "ch_noise", "Noise"),
+                    &addKnob (d.holder, pre + "ch_feedback", "Feedback"), &addKnob (d.holder, pre + "ch_force", "Force"),
+                    &addChoice (d.holder, pre + "ch_system") };
+        for (auto* c : d.chaos) c->setVisible (false);
 
         // Modal engine: the object (row 1), material and exciter (header), how it is played and coupled (row 2)
         d.modal = { &addKnob (d.holder, pre + "md_decay", "Decay"), &addKnob (d.holder, pre + "md_bright", "Brightness"),
@@ -625,7 +662,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
 
         case engModal: for (int i = 0; i < 7; ++i) comps.add (d.modal[i]); break;
 
-        case engChaos: comps.addArray (d.chaos); break;
+        case engChaos: for (int i = 0; i < 7; ++i) comps.add (d.chaos[i]); break;
 
         case engSpectral: comps.addArray (d.spec); break;
 
@@ -662,7 +699,17 @@ void OscPage::layoutDetail (Detail& d, int osc)
 
     // the modal engine has no warps, phase or unison: its own controls take those places
     const bool modal = eng == engModal;
-    for (auto* c : d.classic) c->setVisible (! modal);
+    for (auto* c : d.classic) c->setVisible (! modal && eng != engChaos);
+    if (eng == engChaos)
+    {
+        for (auto* c : d.chaos) c->setVisible (true);
+        d.chaos[8]->setBounds (head.removeFromRight (200).withSizeKeepingCentre (196, 22));
+        auto second = rows23.withHeight (74);
+        placeCombo (d.modSrc, &d.capSrc, second.removeFromLeft (130));
+        d.chaos[7]->setBounds (second.removeFromLeft (72));
+        d.fine->setBounds (second.removeFromLeft (72));
+        d.coarse->setBounds (second.removeFromLeft (72));
+    }
     d.capSrc.setText (modal ? "Exciter input" : "Warp source", juce::dontSendNotification);
     if (modal)
     {

@@ -339,8 +339,6 @@ ParamRegistry::ParamRegistry()
     // ---------------- Feature modules (each registers its own parameters) ----------------
     registerPhysicalParams (b, ix.phys);
 
-    registerSpectralParams (b, ix.spec);
-
     registerModulationParams (b, ix.modx);
 
     // ---------------- FX ----------------
@@ -518,6 +516,7 @@ ParamRegistry::ParamRegistry()
         }
         x.numP = k;
     }
+    registerSpectralParams (b, ix.spec);
 }
 
 const ParamRegistry& ParamRegistry::get()
