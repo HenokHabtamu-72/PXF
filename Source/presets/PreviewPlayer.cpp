@@ -130,6 +130,8 @@ void PreviewPlayer::renderClip (HeadlessSynth& synth, const Preset& p, double sa
 juce::String PreviewPlayer::cacheKey (const Preset& p)
 {
     auto k = PresetLibrary::keyFor (p);
+    if (! p.factory && p.file == juce::File())
+        k << "#" << juce::String (p.toTree().toXmlString().hashCode64());
     if (! p.factory && p.file.existsAsFile())
         k << "#" << juce::String (p.file.getLastModificationTime().toMilliseconds());
     return k;

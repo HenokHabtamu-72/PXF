@@ -1,5 +1,6 @@
 // Offline tool: renders presets, analyses them and takes UI screenshots.
 #include "PluginProcessor.h"
+#include "lab/Lab.h"
 #include "PluginEditor.h"
 #include "planets/PlanetRenderer.h"
 #include "presets/HeadlessSynth.h"
@@ -297,6 +298,39 @@ int main (int argc, char* argv[])
     }
     const auto& presets = xmlPresets.empty() ? factoryPresets : xmlPresets;
 
+    if (cmd == "lab-test" && args.size() > 1)
+    {
+        lab::Search job;
+        job.anchor = presets[58];
+        Rng first (10), second (10);
+        auto a = lab::mutate (job.anchor,.5f,first);
+        auto b = lab::mutate (job.anchor,.5f,second);
+        if (a.values != b.values || a.values == job.anchor.values) return 1;
+        if (lab::morph (a,job.anchor,1).values != job.anchor.values) return 2;
+        for (auto id : { "master","oscA_level","oscA_engine","oscA_oct","oscA_semi","oscA_on" })
+            if (a.get (id,-1) != job.anchor.get (id,-1)) return 3;
+        job.run();
+        if (job.results.size() != 6) return 4;
+        lab::Search match;
+        match.anchor = job.anchor; match.file = juce::File (args[1]);
+        match.run();
+        if (match.results.size() != 4 || match.progress < .99f) return 5;
+        float previous = 0;
+        for (auto& result : match.results)
+        {
+            std::printf ("%s %.4f %s\n", result.patch.name.toRawUTF8(), result.loss, result.patch.description.toRawUTF8());
+            if (! std::isfinite (result.loss) || result.loss < previous || result.loss >= 100) return 6;
+            previous = result.loss;
+        }
+        lab::Search cancelled;
+        cancelled.file = match.file;
+        std::thread background ([&] { cancelled.run(); });
+        while (! cancelled.done && cancelled.progress < .02f) juce::Thread::sleep (1);
+        cancelled.cancel = true;
+        background.join();
+        if (! cancelled.results.empty() || ! cancelled.done) return 7;
+        return 0;
+    }
     if (cmd == "import-test" && args.size() > 1)
     {
         auto& bank = proc->engine.imports;

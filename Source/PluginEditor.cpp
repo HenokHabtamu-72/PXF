@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "ui/Pages.h"
+#include "ui/LabPage.h"
 #include "ui/Cosmos.h"
 #include "ui/Browser.h"
 #include "ui/KnobRenderer.h"
@@ -13,8 +14,8 @@ constexpr int W = PlanetsEditor::kWidth, H = PlanetsEditor::kHeight;
 constexpr int kHeaderH = 56, kMacroH = 76, kStripH = 28, kKeysH = 92;
 constexpr int kContentY = kHeaderH;
 constexpr int kContentH = H - kHeaderH - kMacroH - kStripH - kKeysH;
-constexpr int kNumTabs = 6;
-const char* const kTabNames[kNumTabs] = { "Osc", "Filter", "Mod", "Matrix", "FX", "Global" };
+constexpr int kNumTabs = 7;
+const char* const kTabNames[kNumTabs] = { "Osc", "Filter", "Mod", "Matrix", "FX", "Global", "Lab" };
 
 // --------------------------------------------------------------------------------------------
 /** A keybed: ivory and ebony keys with a visible front lip; held keys take the accent. */
@@ -195,6 +196,7 @@ public:
         pages[3] = std::make_unique<MatrixPage> (proc);
         pages[4] = std::make_unique<FxPage> (proc);
         pages[5] = std::make_unique<GlobalPage> (proc);
+        pages[6] = std::make_unique<LabPage> (proc);
         for (auto& pg : pages) addChildComponent (*pg);
 
         cosmos = std::make_unique<CosmosView> (proc);
@@ -383,13 +385,21 @@ public:
         repaint (miniR.expanded (12));
     }
 
-    /** 0..5 synth tabs, 6 cosmos, 7 preset browser. */
+    /** 0..6 synth tabs, 7 cosmos, 8 preset browser. */
     void showView (int v)
     {
         openBrowser (false);
         if (v < kNumTabs) { setCosmos (false); setTab (v); }
-        else if (v == kNumTabs) setCosmos (true);
-        else { setCosmos (true); openBrowser (true); }
+       #if defined (PLANETS_OFFLINE_TOOL)
+        if (v == 6)
+        {
+            auto& labPage = static_cast<LabPage&> (*pages[6]);
+            labPage.start();
+            while (labPage.busy()) { juce::Thread::sleep (5); labPage.refresh(); }
+        }
+       #endif
+        if (v == kNumTabs) setCosmos (true);
+        else if (v > kNumTabs) { setCosmos (true); openBrowser (true); }
     }
 
     std::function<void (float)> onScale;
@@ -597,7 +607,7 @@ void PlanetsEditor::timerCallback()
     if (view != nullptr) view->tick();
 }
 
-int PlanetsEditor::getNumScreenshotViews() const { return 8; }
+int PlanetsEditor::getNumScreenshotViews() const { return planets::kNumTabs + 2; }
 
 void PlanetsEditor::showScreenshotView (int v)
 {

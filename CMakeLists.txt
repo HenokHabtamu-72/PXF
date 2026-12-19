@@ -56,6 +56,7 @@ endif()
 
 file(GLOB_RECURSE PLANETS_ENGINE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/engine/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/lab/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/fx/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/presets/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/planets/*.cpp)
