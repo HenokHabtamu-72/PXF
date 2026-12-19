@@ -269,7 +269,11 @@ void Spectral::render (SpectralOscState& st, const OscBlock& p, float sr, int n,
                     &SpectralOscBlock::proj, &SpectralOscBlock::force })
         c.*m += mix * (p.spec.*m - c.*m);
     const float delta = clampf (noteToHz (p.pitch) / sr, 0.00001f, 0.45f);
-    const Flow main (c, delta * 0.5f), twin (c, std::min (0.23f, delta * 0.5f * semitonesToRatio (c.ratio)));
+    // At low pitches, integrate once and interpolate the midpoint before the nonlinear stage.
+    const float detuned = delta * semitonesToRatio (c.ratio);
+    const bool slow = std::max (delta, detuned) < .016f && c.noise < .01f && c.force < .01f;
+    const float scale = slow ? 1.0f : .5f;
+    const Flow main (c, delta * scale), twin (c, std::min (0.23f, detuned * scale));
     const int lag = juce::jlimit (2, 511, (int) (0.75f / delta));
     const float dcRate = 1 - std::exp (-kTwoPi * std::min (75.0f / sr, delta * 0.18f));
     float l, r;
@@ -279,13 +283,20 @@ void Spectral::render (SpectralOscState& st, const OscBlock& p, float sr, int n,
         const float input = c.feedback * st.delay[(st.cursor + 512 - lag) & 511]
                           + (modSrc ? c.force * modSrc[j] : 0);
         float sum = 0;
-        for (int pass = 0; pass < 2; ++pass)
+        auto advance = [&]
         {
             const float u = 0.16f * fastTanh (input + c.noise * st.rng.nextBi());
             const float pull = 0.055f * c.couple * fastTanh (st.b.y - st.a.y);
             float y = main.tick (st.a, u + pull, c.proj);
             if (c.couple > 0.0001f)
                 y = lerpf (y, twin.tick (st.b, u - pull, c.proj), 0.46f * c.couple);
+            return y;
+        };
+        const float before = lerpf (st.a.y, st.b.y, .46f * c.couple);
+        const float next = advance();
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            float y = slow ? (pass == 0 ? .5f * (before + next) : next) : (pass == 0 ? next : advance());
             y = fastTanh (y * (0.74f + 3 * c.drive)) / (1 + 0.5f * c.drive);
             // Cascaded half-band averaging before decimation.
             const float lp = 0.5f * (y + st.prev);
