@@ -62,6 +62,12 @@ void registerSpectralParams (ParamBuilder& b, SpectralParamIdx& ix)
         o.spBPos     = b.F (p + "sp_bpos", n + "Morph Target Position", 0, 1, 0.5f, Disp::Percent);
     }
 
+    for (int i = 0; i < kNumOsc; ++i)
+    {
+        b.group = juce::String ("OSC ") + letters[i];
+        ix.osc[(size_t) i].spAttack = b.F (juce::String ("osc") + letters[i] + "_sp_attack",
+                                            b.group + " Transients", -1, 1, 0, Disp::Bipolar);
+    }
     b.group = savedGroup;
     b.voice = savedVoice;
 }

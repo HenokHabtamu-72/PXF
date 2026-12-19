@@ -12,6 +12,9 @@ const juce::StringArray& PresetLibrary::categories()
 juce::ValueTree Preset::toTree() const
 {
     juce::ValueTree t ("PLANETSPRESET");
+    for (int i = 0; i < 8; ++i)
+        if (tablePaths[(size_t) i].isNotEmpty())
+            t.setProperty ("table" + juce::String (i), tablePaths[(size_t) i], nullptr);
     t.setProperty ("name", name, nullptr);
     t.setProperty ("category", category, nullptr);
     t.setProperty ("description", description, nullptr);
@@ -71,6 +74,7 @@ Preset Preset::fromTree (const juce::ValueTree& t)
     p.description = t.getProperty ("description").toString();
     p.planet = juce::jlimit (0, 64, (int) t.getProperty ("planet", 0));
     p.fxOrder = t.getProperty ("fxorder").toString();
+    for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = t.getProperty ("table" + juce::String (i)).toString();
     p.motion = t.getProperty ("motion").toString();
 
     for (auto v : t.getChildWithName ("PARAMS"))

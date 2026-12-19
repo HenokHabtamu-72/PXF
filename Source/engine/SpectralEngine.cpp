@@ -10,6 +10,19 @@ void SpectralGlobal::reset() noexcept {}
 void Spectral::fill (const ParamView& pv, int osc, const SpectralGlobal&, SpectralOscBlock& out) noexcept
 {
     const auto& i = ParamRegistry::get().idx().spec.osc[(size_t) osc];
+    if (pv.geti (ParamRegistry::get().idx().osc[(size_t) osc].engine) == engSpectral)
+    {
+        out.count = pv.geti (i.spPartials);
+        out.arrange = pv.geti (i.spArrange);
+        out.freeze = pv.on (i.spFreeze);
+        out.stretch = pv.get (i.spStretch); out.shift = pv.get (i.spShift);
+        out.odd = pv.get (i.spOddEven); out.tilt = pv.get (i.spTilt);
+        out.breath = pv.get (i.spNoise); out.lock = pv.get (i.spFormant); out.formant = pv.get (i.spFShift);
+        out.amount = pv.get (i.spArrAmt); out.scan = pv.get (i.spScan); out.warp = pv.get (i.spTWarp);
+        out.decay = pv.get (i.spDecay); out.morph = pv.get (i.spMorph);
+        out.posB = pv.get (i.spBPos); out.attack = pv.get (i.spAttack);
+        return;
+    }
     out.system = pv.geti (i.chSystem);
     out.order = pv.get (i.chOrder);
     out.couple = pv.get (i.chCouple);
@@ -25,6 +38,14 @@ void Spectral::noteOn (SpectralOscState& st, const OscBlock& p) noexcept
 {
     st = SpectralOscState {};
     st.smooth = p.spec;
+    st.smooth.target = nullptr;
+    if (p.engine == engSpectral)
+    {
+        st.system = -2;
+        st.pos = p.pos;
+        std::fill_n (st.cs, 64, 1.0f);
+        return;
+    }
     st.system = p.spec.system;
     chaos::initialState (st.system, st.a.s);
     chaos::initialState (st.system, st.b.s);
@@ -100,10 +121,146 @@ struct Flow
 };
 }
 
+namespace
+{
+struct Slice
+{
+    const SpecFrame *a, *b;
+    float t;
+    SpecLatent envelope;
+    Slice (const SpectralSource& src, float pos)
+    {
+        float frame = clamp01 (pos) * (float) (src.numFrames() - 1);
+        int index = (int) frame;
+        a = &src.frames[(size_t) index];
+        b = &src.frames[(size_t) std::min (index + 1, src.numFrames() - 1)];
+        t = frame - (float) index;
+        envelope = SpecLatent::lerp (a->latent, b->latent, t);
+    }
+    float residual (int k) const { return lerpf (a->resid[k], b->resid[k], t); }
+};
+}
+
+void Spectral::partials (const OscBlock& p, float pos, float hz, float sr, float time, float* levels, float* frequencies) noexcept
+{
+    const auto& c = p.spec;
+    std::fill_n (levels, 64, 0.0f);
+    std::fill_n (frequencies, 64, 0.0f);
+    if (! p.wt || p.wt->source.frames.empty()) return;
+    const auto& src = p.wt->source;
+    const auto& dest = c.target && ! c.target->source.frames.empty() ? c.target->source : src;
+    Slice a (src, pos), b (dest, c.posB);
+    const auto shape = SpecLatent::lerp (a.envelope, b.envelope, c.morph);
+    const float offset = c.lock * std::log2 (hz / lerpf (src.refHz, dest.refHz, c.morph)) - c.formant;
+    const float hit = c.attack * (2 * std::exp (-time * 18) - 1);
+    float raw[64] {};
+    int map[64];
+    for (int k = 0; k < c.count; ++k)
+    {
+        map[k] = k;
+        const float u = std::log2 ((float) (k+1));
+        const float detail = lerpf (a.residual (k), b.residual (k), c.morph);
+        const float logLevel = shape.eval (u + offset) + detail;
+        raw[k] = std::exp (clampf (logLevel, -16, 3));
+    }
+    if (c.amount > 0)
+    {
+        if (c.arrange == 1) std::reverse (map, map + c.count);
+        if (c.arrange == 2)
+        {
+            Rng random (0x3743ab1u);
+            for (int k = c.count-1; k > 0; --k)
+                std::swap (map[k], map[random.nextU() % (uint32_t) (k+1)]);
+        }
+        if (c.arrange == 3)
+            std::sort (map, map + c.count, [&] (int x, int y) { return raw[x] > raw[y]; });
+    }
+    float power = 0;
+    for (int k = 0; k < c.count; ++k)
+    {
+        const float h = (float) (k+1);
+        const float u = std::log2 (h);
+        float ratio = h * std::exp2 (0.11f * c.stretch * u) + 0.9f * c.shift;
+        if (c.arrange == 0) ratio += c.amount * 0.52f * (float) k;
+        float freq = hz * ratio;
+        if (freq > .49f * sr || freq < 8) continue;
+        frequencies[k] = freq;
+        const float edge = clamp01 ((.49f - freq / sr) * 25);
+        float amp = lerpf (raw[k], raw[map[k]], c.amount) * edge;
+        amp *= 1 + (k % 2 == 0 ? c.odd : -c.odd);
+        amp *= std::exp2 (u * (c.tilt * .7f + hit * .12f));
+        power += amp * amp;
+        const float damping = c.decay > 0 ? u : 6-u;
+        levels[k] = amp * std::exp (-std::abs (c.decay) * damping * time * .55f);
+    }
+    const float gain = std::min (8.0f, .83f / std::sqrt (power + .0001f)) * (1 + .54f * hit);
+    for (int k = 0; k < c.count; ++k) levels[k] *= gain;
+}
+
+static void resynth (SpectralOscState& st, const OscBlock& p, float sr, int n,
+                     float* mono, float* left, float* right) noexcept
+{
+    if (st.system != -2) Spectral::noteOn (st, p);
+    const auto& c = p.spec;
+    const float dt = (float) n / sr;
+    if (! c.freeze && p.wt)
+    {
+        const auto& source = p.wt->source;
+        st.scan += dt * c.scan * source.scanRate() / (float) std::max (1, source.numFrames()-1);
+        st.scan -= 2 * std::floor (st.scan * .5f);
+        float x = p.pos + st.scan;
+        x -= 2 * std::floor (x * .5f);
+        st.pos = clamp01 (tensionCurve (1 - std::abs (x - 1), c.warp));
+        st.time += dt;
+    }
+    alignas (16) float amp[64], freq[64], ds[64], dc[64], da[64];
+    Spectral::partials (p, st.pos, noteToHz (p.pitch), sr, st.time, amp, freq);
+    const float glide = st.started ? 1 - std::exp (-dt / .003f) : 1;
+    st.started = true;
+    int count = 0;
+    for (int k = 0; k < 64; ++k)
+    {
+        if (amp[k] < 1.e-6f && st.amp[k] < 1.e-6f) { st.amp[k] = 0; continue; }
+        count = k + 1;
+    }
+    for (int k = 0; k < count; ++k)
+    {
+        const float phase = freq[k] / sr;
+        ds[k] = Osc::fastSin01 (phase); dc[k] = Osc::fastSin01 (phase + .25f);
+        const float mag = 1.5f - .5f * (st.sn[k]*st.sn[k] + st.cs[k]*st.cs[k]);
+        st.sn[k] *= mag; st.cs[k] *= mag;
+        da[k] = glide * (amp[k] - st.amp[k]) / (float) n;
+    }
+    float l,r;
+    panGains (p.pan, l,r);
+    float air = 0;
+    if (p.wt && ! p.wt->source.frames.empty())
+    {
+        const auto& src = p.wt->source;
+        float noise = src.frames[(size_t) (st.pos * (float) (src.numFrames()-1))].noise[0];
+        air = clamp01 (noise + c.breath);
+    }
+    for (int j = 0; j < n; ++j)
+    {
+        float sum = 0;
+        for (int k = 0; k < count; ++k)
+        {
+            st.amp[k] += da[k];
+            sum += st.sn[k] * st.amp[k];
+            const float sn = st.sn[k]*dc[k] + st.cs[k]*ds[k];
+            st.cs[k] = st.cs[k]*dc[k] - st.sn[k]*ds[k];
+            st.sn[k] = sn;
+        }
+        mono[j] = lerpf (sum, st.rng.nextBi() * .62f, air * .65f);
+        left[j] += l * p.level * mono[j];
+        right[j] += r * p.level * mono[j];
+    }
+}
+
 void Spectral::render (SpectralOscState& st, const OscBlock& p, float sr, int n, const float* modSrc,
                        float* outL, float* outR, float* mono) noexcept
 {
-    if (p.engine != engChaos) { std::fill_n (mono, n, 0.0f); return; }
+    if (p.engine == engSpectral) { resynth (st, p, sr, n, mono, outL, outR); return; }
     if (st.system != p.spec.system) noteOn (st, p);
     auto& c = st.smooth;
     const float mix = 1 - std::exp (-(float) n / (0.005f * sr));

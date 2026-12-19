@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.h"
+#include "SpectralSource.h"
 #include <complex>
 #include <mutex>
 #include <thread>
@@ -24,6 +25,7 @@ public:
         return (kBaseSize >> level) < 64 ? 64 : (kBaseSize >> level);
     }
 
+    SpectralSource source;
     int numFrames = 0;
     juce::String name;
 
@@ -70,6 +72,7 @@ public:
 
     static const juce::StringArray& tableNames();
     static int numBuiltIn();
+    static int firstUser() { return tableNames().size() - 8; }
     static int firstPlanetTable() { return numBuiltIn(); }
 
     int size() const noexcept { return tableNames().size(); }
@@ -78,6 +81,7 @@ public:
     const Wavetable* get (int index) noexcept
     {
         index = juce::jlimit (0, size() - 1, index);
+        if (index >= firstUser()) return nullptr;
         if (auto* t = tables[(size_t) index].load (std::memory_order_acquire))
             return t;
         request (index);

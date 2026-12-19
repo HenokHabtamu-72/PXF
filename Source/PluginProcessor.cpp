@@ -101,6 +101,8 @@ juce::ValueTree PlanetsProcessor::extraState() const
     x.setProperty ("scale", uiScale, nullptr);
     x.setProperty ("tab", lastTab, nullptr);
     x.setProperty ("cosmos", cosmosView, nullptr);
+    for (int i = 0; i < 8; ++i)
+        x.setProperty ("table" + juce::String (i), engine.imports.pathFor (i), nullptr);
     for (int o = 0; o < kNumOsc; ++o)
         x.setProperty ("sample" + juce::String (o), engine.getUserSamplePath (o), nullptr);
     return x;
@@ -124,6 +126,8 @@ void PlanetsProcessor::loadExtraState (const juce::ValueTree& x)
     uiScale = (float) x.getProperty ("scale", 0.0f);
     lastTab = (int) x.getProperty ("tab", 0);
     cosmosView = (bool) x.getProperty ("cosmos", true);
+    for (int i = 0; i < 8; ++i)
+        engine.imports.load (i, x.getProperty ("table" + juce::String (i)).toString(), true);
     for (int o = 0; o < kNumOsc; ++o)
     {
         const juce::String path = x.getProperty ("sample" + juce::String (o)).toString();
@@ -177,6 +181,8 @@ void PlanetsProcessor::applyPreset (const Preset& p)
         }
     }
 
+    for (int i = 0; i < 8; ++i)
+        if (p.tablePaths[(size_t) i].isNotEmpty()) engine.imports.load (i, p.tablePaths[(size_t) i], true);
     applyPresetEngineState (p, engine);
 
     for (int i = 0; i < kNumMacros; ++i)
@@ -197,6 +203,7 @@ Preset PlanetsProcessor::captureState (const juce::String& name, const juce::Str
     p.name = name;
     p.category = category;
     p.planet = planetIndex.load();
+    for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = engine.imports.pathFor (i);
     for (int i = 0; i < reg.size(); ++i)
     {
         const auto& d = reg.def (i);
@@ -228,6 +235,7 @@ void PlanetsProcessor::initSound()
     p.name = "Init";
     p.category = "Synths";
     p.planet = planetIndex.load();
+    for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = engine.imports.pathFor (i);
     applyPreset (p);
     currentFactoryIndex = -1;
 }

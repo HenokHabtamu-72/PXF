@@ -8,6 +8,7 @@
 #include "Oscillator.h"
 #include "Filters.h"
 #include "Wavetables.h"
+#include "AudioImport.h"
 #include "Granular.h"
 #include "PhysicalEngine.h"
 #include "SpectralEngine.h"
@@ -124,6 +125,12 @@ public:
     /** Message thread: makes sure every table/grain source the current settings use is built. */
     void ensureResources();
 
+    UserTables imports;
+    const Wavetable* lookup (int index) noexcept
+    {
+        int slot = index - WavetableBank::firstUser();
+        return juce::isPositiveAndBelow (slot, 8) ? imports.get (slot) : wtBank->get (index);
+    }
     WavetableBank& tables() noexcept { return *wtBank; }
     GrainSourceBank& grains() noexcept { return *grBank; }
 

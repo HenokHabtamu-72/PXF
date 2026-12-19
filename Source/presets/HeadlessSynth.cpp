@@ -36,6 +36,7 @@ void HeadlessSynth::load (const Preset& p)
 {
     const auto values = resolvePresetValues (p);
     for (size_t i = 0; i < values.size(); ++i) store[i].store (values[i]);
+    for (int i = 0; i < 8; ++i) eng->imports.load (i, p.tablePaths[(size_t) i], false);
     applyPresetEngineState (p, *eng);
     eng->ensureResources();
 }

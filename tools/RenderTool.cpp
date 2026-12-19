@@ -297,6 +297,34 @@ int main (int argc, char* argv[])
     }
     const auto& presets = xmlPresets.empty() ? factoryPresets : xmlPresets;
 
+    if (cmd == "import-test" && args.size() > 1)
+    {
+        auto& bank = proc->engine.imports;
+        bank.load (0, args[1], false);
+        if (! bank.get (0)) return 1;
+        const int frames = bank.get (0)->numFrames;
+        std::printf ("%d frames, reference %.2f Hz\n", frames, bank.get (0)->source.refHz);
+        if (args.size() > 2 && frames != args[2].getIntValue()) return 2;
+        juce::MemoryBlock state;
+        proc->getStateInformation (state);
+        bank.load (0, {}, false);
+        proc->setStateInformation (state.getData(), (int) state.getSize());
+        for (int i = 0; i < 1000 && bank.status[0].load() == 1; ++i) juce::Thread::sleep (10);
+        if (! bank.get (0) || bank.get (0)->numFrames != frames) return 3;
+        for (int mode : { engWavetable, engSpectral })
+        {
+            auto patch = proc->captureState ("Import", "Keys");
+            patch.set ("oscA_table", (float) WavetableBank::firstUser());
+            patch.set ("oscA_engine", (float) mode);
+            HeadlessSynth synth;
+            synth.load (Preset::fromTree (patch.toTree()));
+            juce::AudioBuffer<float> audio;
+            synth.renderNote (audio, 60, .8f, .4, .6);
+            const auto peak = audio.getMagnitude (0, audio.getNumSamples());
+            if (! std::isfinite (peak) || peak < .001f) return 4;
+        }
+        return 0;
+    }
     if (cmd == "params")
     {
         const auto& reg = planets::ParamRegistry::get();

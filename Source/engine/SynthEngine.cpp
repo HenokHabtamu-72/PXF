@@ -309,6 +309,8 @@ void SynthEngine::ensureResources()
     {
         auto rd = [&] (int i) { return raw[(size_t) i] != nullptr ? raw[(size_t) i]->load() : reg.def (i).defV; };
         wtBank->ensure ((int) std::lround (rd (ix.osc[(size_t) o].table)));
+        if ((int) rd (ix.osc[(size_t) o].engine) == engSpectral)
+            wtBank->ensure ((int) rd (ix.spec.osc[(size_t) o].spBTable));
         const int g = (int) std::lround (rd (ix.osc[(size_t) o].grSrc));
         if (g > 0) grBank->ensure (g);
     }
@@ -723,6 +725,7 @@ void SynthEngine::runArp() noexcept
 void SynthEngine::process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const HostInfo& h) noexcept
 {
     juce::ScopedNoDenormals noDenormals;
+    UserTables::Reader scope (imports);
     host = h;
     if (host.bpm < 1.0) host.bpm = 120.0;
     snapshotParams();
@@ -972,7 +975,8 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     Voice* dv = newestVoice();
     const ParamView vpv { base.data(), baseNorm.data(), destSlot.data(), dv != nullptr ? dv->off : globalOff, defs };
     for (int o = 0; o < kNumOsc; ++o)
-        display.wtPos[(size_t) o].store (vpv.get (ix.osc[(size_t) o].pos), std::memory_order_relaxed);
+        display.wtPos[(size_t) o].store (dv && vpv.geti (ix.osc[(size_t) o].engine) == engSpectral
+                                          ? dv->osc[o].spec.pos : vpv.get (ix.osc[(size_t) o].pos), std::memory_order_relaxed);
     for (int k = 0; k < numDests; ++k)
     {
         const int p = destParams[(size_t) k];
@@ -987,8 +991,8 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     OscBlock b;
     b.engine = pv.geti (oi.engine);
     b.basic = wtBank->get (0);
-    if (b.engine == engWavetable || b.engine == engFm)
-        b.wt = wtBank->get (pv.geti (oi.table));
+    if (b.engine == engWavetable || b.engine == engFm || b.engine == engSpectral)
+        b.wt = lookup (pv.geti (oi.table));
     b.pos = pv.get (oi.pos);
     b.warp1 = pv.geti (oi.warp1);
     b.warp1Amt = pv.get (oi.warp1Amt);
@@ -1043,6 +1047,8 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     }
     if (b.engine == engChaos || b.engine == engSpectral)
         Spectral::fill (pv, o, spectral, b.spec);
+    if (b.engine == engSpectral)
+        b.spec.target = lookup (pv.geti (reg.idx().spec.osc[(size_t) o].spBTable));
     return b;
 }
 

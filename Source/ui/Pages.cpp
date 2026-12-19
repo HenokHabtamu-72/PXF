@@ -102,11 +102,50 @@ float OscDisplay::pv (const char* suffix) const
     return 0.0f;
 }
 
+bool OscDisplay::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    const int mode = (int) pv ("engine");
+    return (mode == engWavetable || mode == engSpectral) && files.size() == 1
+           && juce::File (files[0]).hasFileExtension ("wav;aiff;aif;mp3;flac;ogg");
+}
+
+void OscDisplay::filesDropped (const juce::StringArray& files, int, int)
+{
+    if (isInterestedInFileDrag (files)) importFile (juce::File (files[0]));
+}
+
+void OscDisplay::importFile (const juce::File& file)
+{
+    const int first = WavetableBank::firstUser();
+    int slot = (int) pv ("table") - first;
+    if (slot < 0)
+    {
+        slot = 0;
+        while (slot < 8 && proc.engine.imports.pathFor (slot).isNotEmpty()) ++slot;
+        if (slot == 8)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Planets",
+                "Select a User table to replace, then import the file again.");
+            return;
+        }
+    }
+    proc.engine.imports.load (slot, file.getFullPathName(), true);
+    if (auto* param = proc.apvts.getParameter (pre + "table"))
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (param->convertTo0to1 ((float) (first + slot)));
+        param->endChangeGesture();
+    }
+    refresh();
+}
+
 void OscDisplay::refresh()
 {
     static const char* keys[] = { "engine", "table", "pos", "an_shape", "an_pw", "fm_ratio", "fm_index", "fm_fb", "fm_wave",
                                   "gr_src", "gr_pos", "gr_size", "gr_spray", "gr_density", "add_partials", "add_tilt", "add_oddeven",
                                   "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer",
+                                  "sp_partials", "sp_stretch", "sp_shift", "sp_oddeven", "sp_tilt", "sp_formant",
+                                  "sp_fshift", "sp_arrange", "sp_arr_amt", "sp_morph", "sp_btable", "sp_bpos",
                                   "ch_system", "ch_order", "ch_ratio", "ch_couple", "ch_drive", "ch_noise", "ch_feedback", "ch_proj" };
     float h = 0.0f, k = 1.0f;
     for (auto* key : keys) { h += pv (key) * k; k += 1.37f; }
@@ -115,8 +154,16 @@ void OscDisplay::refresh()
     for (auto* key : modalKeys) { h += pv (key) * k; k += 1.37f; }
     if (proc.engine.display.voices.load() > 0) h += proc.engine.display.wtPos[(size_t) o].load() * 101.0f;
     const int engine = (int) pv ("engine");
-    if (engine == engWavetable || (engine == engFm && (int) pv ("fm_wave") == 4))
-        h += proc.engine.tables().get ((int) pv ("table")) != nullptr ? 5000.0f : 0.0f;
+    if (revision != proc.engine.imports.version.load())
+    {
+        revision = proc.engine.imports.version.load();
+        cachedTable = -1;
+        repaint();
+    }
+    if (engine == engSpectral)
+        h += proc.engine.lookup ((int) pv ("sp_btable")) ? 3000.0f : 0.0f;
+    if (engine == engSpectral || engine == engWavetable || (engine == engFm && (int) pv ("fm_wave") == 4))
+        h += proc.engine.lookup ((int) pv ("table")) != nullptr ? 5000.0f : 0.0f;
     if (engine == engGranular)
     {
         const int s = (int) pv ("gr_src");
@@ -127,6 +174,7 @@ void OscDisplay::refresh()
 
 void OscDisplay::paint (juce::Graphics& g)
 {
+    UserTables::Reader guard (proc.engine.imports);
     auto r = getLocalBounds().toFloat();
     drawWell (g, r.withTrimmedBottom (1.0f), 7.0f);
     g.setColour (wellGrid());
@@ -135,6 +183,20 @@ void OscDisplay::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) r.getCentreY(), r.getX() + 6.0f, r.getRight() - 6.0f);
 
     const int engine = (int) pv ("engine");
+    int slot = (int) pv ("table") - WavetableBank::firstUser();
+    if ((engine == engWavetable || engine == engSpectral) && slot >= 0)
+    {
+        int status = proc.engine.imports.status[slot].load();
+        if (status != 0 || ! proc.engine.imports.get (slot))
+        {
+            g.setColour (wellText());
+            g.setFont (Fonts::ui (15));
+            g.drawText (status > 0 ? "Analysing audio" : status < 0 ? "Cannot load audio. Drop another file here."
+                                                                    : "Drop audio here or choose Import",
+                        r, juce::Justification::centred);
+            return;
+        }
+    }
     float pos = pv ("pos");
     if (proc.engine.display.voices.load() > 0) pos = proc.engine.display.wtPos[(size_t) o].load();
     switch (engine)
@@ -146,6 +208,32 @@ void OscDisplay::paint (juce::Graphics& g)
             break;
         case engAdditive: paintAdditive (g, r); break;
         case engGranular: paintGrains (g, r); break;
+        case engSpectral:
+        {
+            OscBlock block;
+            auto& c = block.spec;
+            block.wt = proc.engine.lookup ((int) pv ("table"));
+            c.target = proc.engine.lookup ((int) pv ("sp_btable"));
+            c.count = (int) pv ("sp_partials"); c.tilt = pv ("sp_tilt"); c.odd = pv ("sp_oddeven");
+            c.shift = pv ("sp_shift"); c.stretch = pv ("sp_stretch"); c.arrange = (int) pv ("sp_arrange");
+            c.amount = pv ("sp_arr_amt"); c.morph = pv ("sp_morph"); c.posB = pv ("sp_bpos");
+            c.lock = pv ("sp_formant"); c.formant = pv ("sp_fshift");
+            float amps[64], hz[64];
+            Spectral::partials (block, pos, 261.63f, 48000, 0, amps, hz);
+            auto area = r.reduced (13, 14).withTrimmedTop (18);
+            g.setColour (theme().accent2);
+            for (int i = 0; i < c.count; ++i)
+            {
+                const float ht = clamp01 (1 + gainToDb (amps[i]) / 64) * area.getHeight();
+                float step = area.getWidth() / 90;
+                g.fillRoundedRectangle (area.getX() + step * hz[i] / 261.63f, area.getBottom() - ht, step * .7f, ht, 1);
+            }
+            g.setColour (wellText()); g.setFont (Fonts::mono (12));
+            const auto title = [] (const Wavetable* t) { return t ? t->name : juce::String ("Empty"); };
+            g.drawText ("A  " + title (block.wt) + "     /     B  " + title (c.target), getLocalBounds().reduced (12),
+                        juce::Justification::topLeft, true);
+            break;
+        }
         case engChaos:
         {
             OscBlock block;
@@ -184,9 +272,9 @@ void OscDisplay::paint (juce::Graphics& g)
 void OscDisplay::paintTable (juce::Graphics& g, juce::Rectangle<float> r, int table, float pos)
 {
     const auto& t = theme();
-    const Wavetable* wt = proc.engine.tables().get (table);
+    const Wavetable* wt = proc.engine.lookup (table);
     const auto& names = WavetableBank::tableNames();
-    const juce::String name = names[juce::jlimit (0, names.size() - 1, table)];
+    const juce::String name = wt ? wt->name : names[juce::jlimit (0, names.size() - 1, table)];
     g.setFont (Fonts::ui (14.0f));
     g.setColour (wellText());
     g.drawText (name, r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft, false);
@@ -450,7 +538,6 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         auto& c = cards[(size_t) i];
         c.on = &addSwitch (*this, pre + "on");
         c.engine = &addChoice (*this, pre + "engine");
-        c.engine->setItemEnabled (engSpectral + 1, false);
         c.level = &addKnob (*this, pre + "level", "Level");
         c.pan = &addKnob (*this, pre + "pan", "Pan");
         c.oct = &addKnob (*this, pre + "oct", "Octave");
@@ -507,6 +594,15 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
         d.classic = { d.warp1, d.w1, d.warp2, d.w2, &d.capW1, &d.capW2, d.phase, d.phaseRand, d.retrig,
                       d.uni, d.detune, d.blend, d.width, d.uniMode, &d.capUni, d.drift };
 
+        auto control = [&] (const char* id, const char* label) { return &addKnob (d.holder, pre + id, label); };
+        d.spec = { d.pos, control ("sp_partials","Partials"), control ("sp_stretch","Stretch"), control ("sp_shift","Shift"),
+                   control ("sp_oddeven","Odd/even"), control ("sp_tilt","Tilt"), control ("sp_noise","Noise"),
+                   control ("sp_attack","Transient"), control ("sp_decay","Decay"),
+                   control ("sp_scan","Scan"), control ("sp_twarp","Time warp"), control ("sp_formant","Lock"),
+                   control ("sp_fshift","Formant"), control ("sp_arr_amt","Amount"), &addChoice (d.holder, pre + "sp_arrange"),
+                   &addSwitch (d.holder, pre + "sp_freeze","Freeze"), &addChoice (d.holder, pre + "sp_btable"),
+                   control ("sp_bpos","B position"), control ("sp_morph","Morph") };
+        for (auto* item : d.spec) item->setVisible (false);
         d.chaos = { &addKnob (d.holder, pre + "ch_order", "Chaos"), &addKnob (d.holder, pre + "ch_proj", "Projection"),
                     &addKnob (d.holder, pre + "ch_couple", "Coupling"), &addKnob (d.holder, pre + "ch_ratio", "Twin tune"),
                     &addKnob (d.holder, pre + "ch_drive", "Drive"), &addKnob (d.holder, pre + "ch_noise", "Noise"),
@@ -628,7 +724,14 @@ void OscPage::layoutDetail (Detail& d, int osc)
     auto a = d.holder.getLocalBounds().reduced (10, 4);
     auto head = a.removeFromTop (32);
     head.removeFromLeft (230);
-    if (eng == engWavetable || (eng == engFm && fmWave == 4))
+    d.display->setInterceptsMouseClicks (eng == engWavetable || eng == engSpectral, false);
+    d.load.setButtonText (eng == engGranular ? "Load sample" : "Import");
+    if (eng == engWavetable || eng == engSpectral)
+    {
+        d.load.setVisible (true);
+        d.load.setBounds (head.removeFromRight (88).withSizeKeepingCentre (84, 22));
+    }
+    if (eng == engSpectral || eng == engWavetable || (eng == engFm && fmWave == 4))
     {
         d.table->setVisible (true);
         d.table->setBounds (head.removeFromRight (300).withSizeKeepingCentre (300, 22));
@@ -664,7 +767,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
 
         case engChaos: for (int i = 0; i < 7; ++i) comps.add (d.chaos[i]); break;
 
-        case engSpectral: comps.addArray (d.spec); break;
+        case engSpectral: for (int i = 0; i < 9; ++i) comps.add (d.spec[i]); break;
 
         default: break;
     }
@@ -700,6 +803,23 @@ void OscPage::layoutDetail (Detail& d, int osc)
     // the modal engine has no warps, phase or unison: its own controls take those places
     const bool modal = eng == engModal;
     for (auto* c : d.classic) c->setVisible (! modal && eng != engChaos);
+    d.modSrc->setVisible (eng != engSpectral);
+    d.capSrc.setVisible (eng != engSpectral);
+    if (eng == engSpectral)
+    {
+        for (auto* item : d.classic) item->setVisible (false);
+        for (auto* item : d.spec) item->setVisible (true);
+        auto second = rows23.withHeight (74);
+        for (int i = 9; i < 14; ++i) d.spec[i]->setBounds (second.removeFromLeft (64));
+        d.spec[14]->setBounds (second.removeFromLeft (132).withSizeKeepingCentre (126,22));
+        d.spec[15]->setBounds (second.removeFromLeft (96).withSizeKeepingCentre (90,22));
+        auto third = rows23.withHeight (74).translated (0,74);
+        d.spec[16]->setBounds (third.removeFromLeft (224).withSizeKeepingCentre (218,22));
+        d.spec[17]->setBounds (third.removeFromLeft (74));
+        d.spec[18]->setBounds (third.removeFromLeft (74));
+        d.fine->setBounds (third.removeFromLeft (74));
+        d.coarse->setBounds (third.removeFromLeft (74));
+    }
     if (eng == engChaos)
     {
         for (auto* c : d.chaos) c->setVisible (true);
@@ -828,12 +948,14 @@ void OscPage::refresh()
 
 void OscPage::chooseSample (int osc)
 {
-    chooser = std::make_unique<juce::FileChooser> ("Load a sample to granulate", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    const bool table = (int) value (oscPrefix (osc) + "engine") != engGranular;
+    chooser = std::make_unique<juce::FileChooser> (table ? "Import a table or audio" : "Load a sample to granulate", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this, osc] (const juce::FileChooser& fc)
+                          [this, osc, table] (const juce::FileChooser& fc)
     {
         const auto f = fc.getResult();
         if (! f.existsAsFile()) return;
+        if (table) { details[(size_t) osc]->display->importFile (f); return; }
         juce::String err;
         if (auto src = GrainSourceBank::loadFile (f, err))
         {

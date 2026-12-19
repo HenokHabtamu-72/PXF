@@ -38,6 +38,16 @@ struct Patch : Preset
         set ("oscB_oct", (float) oct); set ("oscB_level", level);
         route (msLfo2, "oscB_pos", 0.11f, true);
     }
+    void spectrum (int a, float pos, int b, float target, float morph, float tilt, float scan)
+    {
+        set ("oscA_engine", engSpectral); set ("oscA_table", (float) a); set ("oscA_pos", pos);
+        set ("oscA_sp_btable", (float) b); set ("oscA_sp_bpos", target); set ("oscA_sp_morph", morph);
+        set ("oscA_sp_tilt", tilt); set ("oscA_sp_scan", scan);
+        route (msLfo1, "oscA_sp_morph", .26f, true); route (msLfo2, "oscA_sp_bpos", .19f, true);
+        route (msModWheel, "oscA_sp_fshift", .21f);
+        route (msMacro1, "oscA_sp_morph", .65f); route (msMacro2, "oscA_sp_arr_amt", .45f);
+        macroNames[0] = "Morph"; macroNames[1] = "Scatter";
+    }
     void chaos (int system, float order, float proj, float couple, float ratio, float fb)
     {
         set ("oscA_engine", engChaos); set ("oscA_ch_system", (float) system);
@@ -95,5 +105,54 @@ void addSpectralPresets (std::vector<Preset>& out)
     brass.chaos (3,.32f,.72f,.35f,-.11f,-.28f); brass.layer (24,.4f,0,.26f);
     brass.set ("oscA_ch_force", .66f); brass.fx ("phaser", .33f); brass.fx ("chorus",.25f);
     out.push_back (brass);
+
+    Patch tide ("Salt Cathedral", "Textures", 31, "A long vowel rises from bowed strings, held in place across the keys.",1.2f,2,.8f,3,4500,.075f);
+    tide.spectrum (25,.18f,15,.47f,.41f,.12f,.14f);
+    tide.set ("oscA_sp_formant",.77f); tide.set ("oscA_sp_stretch",.018f);
+    tide.fx ("dimension",.47f); tide.fx ("atmos",.43f); tide.fx ("nebula",.13f);
+    out.push_back (tide);
+
+    Patch glass ("Europa Tines", "Keys", 8, "Bell partials fan out at the strike, then settle into a reed.",.002f,1.8f,.18f,1,6800,.3f);
+    glass.spectrum (16,.35f,30,.21f,.36f,.03f,.25f);
+    glass.set ("oscA_sp_decay",.6f); glass.set ("oscA_sp_attack",.49f);
+    glass.route (msEnv1,"oscA_sp_arr_amt",.13f); glass.fx ("chorus",.21f);
+    out.push_back (glass);
+
+    Patch bow ("Cinnabar Solo", "Leads", 4, "A narrow reed swells into brass as the wheel raises the throat.",.025f,.45f,.8f,.21f,3400, .55f);
+    bow.spectrum (30,.41f,24,.63f,.33f,.27f,-.08f);
+    bow.set ("oscA_sp_formant",.46f); bow.set ("oscA_sp_oddeven",.48f);
+    bow.fx ("delay",.25f); bow.route (msModWheel,"oscA_sp_tilt",.14f);
+    out.push_back (bow);
+
+    Patch ice ("Mirror Droplets", "Plucks", 13, "An inverted bank of glass harmonics evaporates over a hollow pluck.",.001f,.43f,.05f,.44f,5200,1.1f);
+    ice.spectrum (23,.15f,28,.49f,.24f,.1f,.64f);
+    ice.set ("oscA_sp_partials",17); ice.set ("oscA_sp_arrange",1); ice.set ("oscA_sp_arr_amt",.13f);
+    ice.set ("oscA_sp_decay",.43f); ice.fx ("delay",.34f);
+    out.push_back (ice);
+
+    Patch dark ("Gravity Trench", "Basses", 29, "A comb opens against a steady sub. The wheel moves the notches.",.003f,.38f,.54f,.13f,920,1.35f);
+    dark.spectrum (10,.34f,22,.48f,.27f,-.23f,.11f);
+    dark.set ("sub_on",1); dark.set ("sub_level",.41f); dark.set ("oscA_sp_partials",26);
+    dark.fx ("drive",.44f); dark.route (msEnv1,"oscA_sp_tilt",.26f);
+    out.push_back (dark);
+
+    Patch chime ("Daybreak Relay", "Arps", 2, "Sorted overtones trace a bright sequence over a ping-pong delay.",.005f,.27f,.35f,.14f,4700,.39f);
+    chime.spectrum (9,.4f,13,.29f,.38f,.08f,.56f);
+    chime.set ("oscA_sp_arrange",3); chime.set ("oscA_sp_arr_amt",.58f); chime.set ("arp_on",1);
+    chime.set ("arp_oct",2); chime.set ("arp_mode",1); chime.fx ("delay",.26f);
+    out.push_back (chime);
+
+    Patch wind ("Debris Signal", "FX", 5, "Scattered metal harmonics climb through a frozen noise spectrum.",.32f,1.8f,.46f,1.8f,7400,.18f);
+    wind.spectrum (17,.43f,26,.64f,.48f,-.26f,0);
+    wind.set ("oscA_sp_freeze",1); wind.set ("oscA_sp_arrange",2); wind.set ("oscA_sp_arr_amt",.34f);
+    wind.route (msLfo1,"oscA_sp_shift",.35f,true); wind.route (msLfo2,"oscA_sp_stretch",.4f,true);
+    wind.fx ("redshift",.43f); wind.fx ("phaser",.28f);
+    out.push_back (wind);
+
+    Patch silk ("Velvet Transit", "Synths", 1, "A warm saw passes through a moving bank of vocal resonances.",.11f,.77f,.7f,.58f,2450,.24f);
+    silk.spectrum (1,.31f,14,.42f,.39f,.14f,.17f);
+    silk.layer (7,.39f,-1,.18f); silk.set ("oscA_sp_twarp",.48f);
+    silk.fx ("chorus",.42f); silk.fx ("delay",.13f);
+    out.push_back (silk);
 }
 } // namespace planets

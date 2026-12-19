@@ -31,10 +31,14 @@ protected:
 };
 
 // --------------------------------------------------------------------------------------------
-class OscDisplay : public juce::Component
+class OscDisplay : public juce::Component, public juce::FileDragAndDropTarget
 {
 public:
     OscDisplay (PlanetsProcessor& p, int osc);
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    void importFile (const juce::File&);
+    int revision = -1;
     void paint (juce::Graphics&) override;
     void refresh();
 private:

@@ -50,6 +50,36 @@ void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bo
     for (int f = 0; f < numFrames; ++f)
     {
         const auto& c = frames[(size_t) f];
+        // Fit a log-frequency slope and four broad, ordered resonances once per frame.
+        // Retain the fine structure separately so a moving peak need not fade out.
+        if (f == 0) source.frames.resize ((size_t) numFrames);
+        auto& frame = source.frames[(size_t) f];
+        auto& code = frame.latent;
+        frame = SpecFrame {};
+        code.c1 = -0.68f;
+        code.c0 = kSilentLog;
+        for (int j = 0; j < kSpecPartials; ++j)
+        {
+            const float a = j + 1 < (int) c.size() ? (float) std::abs (c[(size_t) j + 1]) : 0;
+            frame.ratio[j] = (float) (j + 1);
+            frame.logAmp[j] = std::log (std::max (1.12535e-7f, a));
+            frame.energy += a * a;
+            code.c0 = std::max (code.c0, frame.logAmp[j] - code.c1 * std::log2 (frame.ratio[j]) - 2.2f);
+        }
+        for (int j = 0; j < kSpecPartials; ++j)
+        {
+            const float u = std::log2 (frame.ratio[j]);
+            const int band = std::min (3, (int) (u / 1.5f));
+            const float excess = frame.logAmp[j] - code.c0 - code.c1 * u;
+            if (excess > code.pg[band])
+            {
+                code.pg[band] = excess;
+                code.pu[band] = u;
+                code.pw[band] = 0.38f;
+            }
+        }
+        for (int j = 0; j < kSpecPartials; ++j)
+            frame.resid[j] = frame.logAmp[j] - code.eval (std::log2 (frame.ratio[j]));
         for (int L = 0; L < kNumLevels; ++L)
         {
             const int n = sizeForLevel (L);
@@ -170,6 +200,7 @@ const juce::StringArray& WavetableBank::tableNames()
         juce::StringArray n;
         for (auto* s : kBuiltInNames) n.add (s);
         for (int i = 0; i < kNumPlanets; ++i) n.add (juce::String ("Planet: ") + planetInfo (i).name);
+        for (int i = 1; i <= 8; ++i) n.add ("User " + juce::String (i));
         return n;
     }();
     return names;
@@ -208,6 +239,7 @@ void WavetableBank::request (int index) noexcept
 const Wavetable* WavetableBank::ensure (int index)
 {
     index = juce::jlimit (0, size() - 1, index);
+    if (index >= firstUser()) return nullptr;
     if (auto* t = tables[(size_t) index].load (std::memory_order_acquire))
         return t;
 

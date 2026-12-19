@@ -26,6 +26,7 @@ struct Preset
     std::vector<PresetMod> mods;
     std::array<std::vector<LfoPoint>, kNumLfos> lfo;         // empty = default sine
     std::array<juce::String, kNumMacros> macroNames;
+    std::array<juce::String, 8> tablePaths;
     juce::String fxOrder;
     juce::String motion;                                     // recorded motion lanes (MotionStore::toString)
     bool factory = true;
