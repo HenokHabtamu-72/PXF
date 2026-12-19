@@ -1,0 +1,48 @@
+{
+  "Name": "Planets",
+  "Version": "1.0.0",
+  "Factory Info": {
+    "Vendor": "PXF Audio",
+    "URL": "https://github.com/HenokHabtamu-72/PXF",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false,
+    },
+  },
+  "Classes": [
+    {
+      "CID": "ABCDEF019182FAEB50786661506C6E74",
+      "Category": "Audio Module Class",
+      "Name": "Planets",
+      "Vendor": "PXF Audio",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+    {
+      "CID": "ABCDEF011234ABCD50786661506C6E74",
+      "Category": "Component Controller Class",
+      "Name": "Planets",
+      "Vendor": "PXF Audio",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+  ],
+}
