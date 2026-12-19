@@ -487,6 +487,7 @@ int main (int argc, char* argv[])
 
     if (cmd == "preview")
     {
+        std::setvbuf (stdout, nullptr, _IONBF, 0);
         // preset browser audition: render every preview clip, then run the player through the processor
         const int n = juce::jlimit (1, (int) presets.size(), args.size() > 1 ? args[1].getIntValue() : (int) presets.size());
         HeadlessSynth hs;
@@ -675,6 +676,11 @@ int main (int argc, char* argv[])
                     if (ed->isVisible() && ed->getTextToShowWhenEmpty().startsWith ("Search")) { ed->setText ("xyzzy nothing", false); if (ed->onTextChange) ed->onTextChange(); break; }
             snap ("browser_nothing");
         }
+        // This command creates a browser without an editor to release its UI caches.
+        releaseBrowserCaches();
+        KnobRenderer::releaseCache();
+        releaseGrain();
+        Fonts::releaseFaces();
         return ok ? 0 : 1;
     }
 

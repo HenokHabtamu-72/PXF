@@ -943,7 +943,13 @@ void OscPage::refresh()
     float on = 0.0f;
     for (int i = 0; i < 4; ++i) on += value (oscPrefix (i) + "on") * (float) (1 << i) + value (oscPrefix (i) + "engine") * 16.0f * (float) (i + 1);
     on += value ("sub_on") * 1000.0f + value ("noise_on") * 2000.0f;
-    if (on != lastOnHash) { lastOnHash = on; repaint(); }
+    if (on != lastOnHash)
+    {
+        for (int i = 0; i < 4; ++i)
+            cards[(size_t) i].uni->setEnabled ((int) value (oscPrefix (i) + "engine") < engModal);
+        lastOnHash = on;
+        repaint();
+    }
 }
 
 void OscPage::chooseSample (int osc)
@@ -1840,6 +1846,11 @@ void MatrixPage::chooseDest (int slot)
 
 void MatrixPage::refresh()
 {
+    for (auto* row : rows)
+        for (auto* control : { &row->amount, &row->curve })
+            if (control->findColour (juce::Slider::textBoxTextColourId) != theme().text
+                || ! control->isColourSpecified (juce::Slider::textBoxTextColourId))
+                control->setColour (juce::Slider::textBoxTextColourId, theme().text);
     if (proc.engine.matrix.version.load() != seenVersion) rebuild();
 }
 

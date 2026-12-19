@@ -55,3 +55,26 @@ jobs:
             "--validate", "build\Planets_artefacts\Release\VST3\Planets.vst3")
           Write-Host ("pluginval exit code: {0} (0x{0:X8})" -f $p.ExitCode)
           if ($p.ExitCode -ne 0) { exit 1 }
+
+  linux:
+    name: Linux VST3 validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build xvfb xauth libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libgl1-mesa-dev
+      - name: Build instrument
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 3
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPLANETS_FORMATS=VST3
+          cmake --build build --target Planets_VST3
+      - name: Validate with pluginval
+        run: |
+          curl -fsSL --retry 3 https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip -q pluginval.zip -d validator
+          chmod +x validator/pluginval
+          xvfb-run -a validator/pluginval --strictness-level 5 --validate-in-process --timeout-ms 300000 --validate "$PWD/build/Planets_artefacts/Release/VST3/Planets.vst3"
