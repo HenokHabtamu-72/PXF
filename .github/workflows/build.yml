@@ -29,7 +29,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/_deps
-          key: juce-9.0.7-${{ runner.os }}-v1
+          # The CMake subbuild stores absolute paths under the repository name.
+          key: juce-9.0.7-${{ runner.os }}-${{ github.repository }}-v2
 
       - name: Configure
         run: cmake -B build -A x64 -DPLANETS_FORMATS=VST3
