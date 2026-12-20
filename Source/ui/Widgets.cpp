@@ -451,15 +451,14 @@ void PlanetsLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b,
     {
         case ButtonStyle::tab:
         {
-            const auto f = Fonts::ui (16.0f);
-            g.setFont (f);
+            g.setFont (Fonts::ui (17.0f, on));
             g.setColour ((on || over ? t.text : t.dim).withMultipliedAlpha (alpha));
             g.drawText (text, r, juce::Justification::centred, false);
             if (on)
             {
-                const float tw = textWidth (f, text);
+                const float tw = textWidth (g.getCurrentFont(), text);
                 g.setColour (t.accent);
-                g.fillRoundedRectangle (r.getCentreX() - tw * 0.5f, r.getBottom() - 4.0f, tw, 2.0f, 1.0f);
+                g.fillRect (r.getCentreX() - tw * 0.5f, r.getBottom() - 6, tw, 2.0f);
             }
             return;
         }

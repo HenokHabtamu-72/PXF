@@ -12,14 +12,16 @@ namespace planets
 /** Frees the world strip thumbnails (the last editor closing). */
 void releaseCosmosCaches();
 
-class CosmosView : public juce::Component
+class CosmosView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit CosmosView (PlanetsProcessor& p);
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     /** ~30 Hz while visible. */
@@ -33,6 +35,12 @@ public:
 
 private:
     void buildStars();
+    void scrollStrip (int delta);
+    static constexpr int cell = 88, visibleRows = 8, rowH = 37;
+    int firstRow = 0;
+    bool draggingScroll = false;
+    juce::TextButton orbitData { "Orbit data" };
+    juce::TextButton scrollLeft { "<" }, scrollRight { ">" };
     void paintOrbits (juce::Graphics&, bool front);
 
     PlanetsProcessor& proc;

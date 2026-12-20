@@ -35,6 +35,12 @@ class OscDisplay : public juce::Component, public juce::FileDragAndDropTarget
 {
 public:
     OscDisplay (PlanetsProcessor& p, int osc);
+    ~OscDisplay() override;
+    void visibilityChanged() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool hitTest (int x, int y) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     void importFile (const juce::File&);
@@ -42,6 +48,12 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
 private:
+    void endScan();
+    juce::Rectangle<float> scanBounds() const;
+    juce::RangedAudioParameter* scanning = nullptr;
+    float startPosition = 0.0f;
+    float scanInset = 12.0f;
+    bool absoluteScan = false;
     void paintTable (juce::Graphics&, juce::Rectangle<float>, int table, float pos);
     void paintGrains (juce::Graphics&, juce::Rectangle<float>);
     void paintAdditive (juce::Graphics&, juce::Rectangle<float>);
@@ -68,7 +80,7 @@ public:
     void refresh() override;
     void mouseDown (const juce::MouseEvent&) override;
 private:
-    struct Card { juce::Rectangle<int> r; Switch* on; ChoiceBox* engine; Knob *level, *pan, *oct, *semi, *uni; ChoiceBox* route; };
+    struct Card { juce::Rectangle<int> r; Switch* on; ChoiceBox* engine; Knob *level, *pan, *oct, *semi; ChoiceBox* route; };
     struct Detail
     {
         juce::Component holder;

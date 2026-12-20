@@ -115,25 +115,13 @@ public:
             g.setColour (wellText().withAlpha (0.05f));
             g.fillRoundedRectangle (r.withTrimmedBottom (1.0f).reduced (1.0f), 7.0f);
         }
-        auto a = getLocalBounds().reduced (13, 6);
-        auto top = a.removeFromTop (a.getHeight() / 2 + 1);
-        g.setColour (wellText());
-        g.setFont (Fonts::ui (18.0f, true));
-        g.drawFittedText (proc.currentPresetName, top, juce::Justification::centredLeft, 1, 0.8f);
-
-        g.setFont (Fonts::ui (13.5f));
+        auto a = getLocalBounds().reduced (17, 0);
         g.setColour (wellDim());
-        const auto cat = proc.currentPresetCategory;
-        const auto world = juce::String (planetInfo (proc.planetIndex.load()).name);
-        g.drawText (cat, a, juce::Justification::centredLeft, false);
-        const float cw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), cat);
-        g.drawText (world, a.withTrimmedLeft ((int) cw + 14), juce::Justification::centredLeft, false);
-        if (proc.currentFactoryIndex >= 0)
-        {
-            g.setFont (Fonts::mono (12.5f));
-            g.drawText (juce::String (proc.currentFactoryIndex + 1) + "/" + juce::String ((int) PresetLibrary::factory().size()),
-                        a, juce::Justification::centredRight, false);
-        }
+        g.setFont (Fonts::ui (15));
+        g.drawText ("Browse", a.removeFromRight (56), juce::Justification::centredRight);
+        g.setColour (wellText());
+        g.setFont (Fonts::ui (18, true));
+        g.drawFittedText (proc.currentPresetName, a, juce::Justification::centredLeft, 1, 0.8f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -162,8 +150,7 @@ public:
         for (auto* b : { &synthBtn, &cosmosBtn })
         {
             addAndMakeVisible (b);
-            setButtonStyle (*b, ButtonStyle::segment);
-            b->setConnectedEdges (b == &synthBtn ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            setButtonStyle (*b, ButtonStyle::tab);
         }
         synthBtn.setTooltip ("Sound design");
         cosmosBtn.setTooltip ("The worlds, their moons and their sounds");
@@ -185,7 +172,14 @@ public:
         addAndMakeVisible (presetBtn);
         presetBtn.onClick = [this] { openBrowser (! browser->isVisible()); };
         addAndMakeVisible (menuBtn);
-        setButtonStyle (menuBtn, ButtonStyle::icon);
+        setButtonStyle (menuBtn, ButtonStyle::tab);
+        for (auto* b : { &bankOne, &bankTwo, &sources, &labShortcut })
+            setButtonStyle (*b, ButtonStyle::tab);
+        bankOne.onClick = [this] { secondBank = false; layoutMacros(); };
+        bankTwo.onClick = [this] { secondBank = true; layoutMacros(); };
+        sources.onClick = [this] { patching = ! patching; layoutMacros(); };
+        sources.setTooltip ("Show modulation sources to drag onto knobs");
+        labShortcut.onClick = [this] { setCosmos (false); setTab (6); };
         menuBtn.setTooltip ("Menu: themes, window size, init");
         menuBtn.onClick = [this] { showMenu(); };
 
@@ -211,20 +205,21 @@ public:
             macroKnobs[(size_t) i] = std::make_unique<Knob> (proc, "macro" + juce::String (i + 1));
             macroKnobs[(size_t) i]->label = {};
             macroKnobs[(size_t) i]->captionHeight = 0.0f;
-            macroKnobs[(size_t) i]->numerals = true;
+            macroKnobs[(size_t) i]->numerals = false;
             addAndMakeVisible (*macroKnobs[(size_t) i]);
             macroChips[(size_t) i] = std::make_unique<ModChip> (proc, msMacro1 + i);
             addAndMakeVisible (*macroChips[(size_t) i]);
             auto& lb = macroLabels[(size_t) i];
             lb.setEditable (false, true, false);
-            lb.setFont (Fonts::ui (16.0f));
+            lb.setFont (Fonts::ui (15.5f, true));
             lb.setBorderSize ({ 1, 2, 1, 2 });
             lb.setJustificationType (juce::Justification::centredLeft);
             lb.setTooltip ("Double-click to rename");
             lb.onTextChange = [this, i] { proc.setMacroName (i, macroLabels[(size_t) i].getText()); };
             addAndMakeVisible (lb);
         }
-        addAndMakeVisible (modStrip);
+        for (auto* b : { &bankOne, &bankTwo, &sources, &labShortcut }) addChildComponent (b);
+        addChildComponent (modStrip);
         addAndMakeVisible (pitchWheel);
         addAndMakeVisible (modWheel);
         addAndMakeVisible (keys);
@@ -243,7 +238,6 @@ public:
         refreshMacroNames();
         setTab (juce::jlimit (0, kNumTabs - 1, proc.lastTab));
         setCosmos (proc.cosmosView);
-        t0 = juce::Time::getMillisecondCounterHiRes() * 0.001;
         setSize (W, H);
         tick();
     }
@@ -270,62 +264,94 @@ public:
         const int keyY = H - kKeysH;
         fillPanel (g, { 0.0f, (float) keyY, w, (float) kKeysH }, 0.0f, t.frame);
         drawGroove (g, 0.0f, w, (float) kHeaderH - 1.0f);
-        drawGroove (g, 0.0f, w, (float) (kContentY + kContentH));
+        if (! cosmosMode) drawGroove (g, 0.0f, w, (float) (kContentY + kContentH));
         drawGroove (g, 0.0f, w, (float) keyY - 1.0f);
 
-        mini.draw (g, miniR.getCentre().toFloat(), miniTime, 0.3f);
         g.setColour (t.text);
-        g.setFont (Fonts::title (20.0f));
-        g.drawText ("Planets", 62, 14, 120, 28, juce::Justification::centredLeft, false);
-
-        // macro row: hairlines between the eight macros
+        g.setFont (Fonts::title (33.0f).withExtraKerningFactor (-0.045f));
+        g.drawText ("Planets", 23, 5, 133, 46, juce::Justification::centredLeft);
+        if (cosmosMode) return;
+        g.setColour (t.outline);
+        g.fillRect (306, 16, 1, 24);
         const int by = kContentY + kContentH;
-        for (int i = 1; i < kNumMacros; ++i)
+        if (patching)
         {
-            const float x = (float) macroCells[(size_t) i].getX() - 3.0f;
-            g.setColour (t.outline);
-            g.fillRect (x, (float) by + 14.0f, 1.0f, (float) kMacroH - 22.0f);
+            fillPanel (g, { 0.0f, (float) (by + kMacroH), w, (float) kStripH }, 0.0f, t.frame);
+            g.setColour (t.dim);
+            g.setFont (Fonts::ui (13.0f));
+            g.drawText ("Drag onto a knob", 17, by + kMacroH, 104, kStripH, juce::Justification::centredLeft);
         }
-        g.setColour (t.dim);
-        g.setFont (Fonts::ui (13.0f));
-        g.drawFittedText ("Drag a source\nonto a knob", juce::Rectangle<int> (14, by + kMacroH - 2, 96, kStripH + 2),
-                          juce::Justification::centredLeft, 2, 0.85f);
+    }
+
+    void layoutMacros()
+    {
+        const int by = kContentY + kContentH;
+        bankOne.setVisible (cosmosMode);
+        bankTwo.setVisible (cosmosMode);
+        bankOne.setToggleState (! secondBank, juce::dontSendNotification);
+        bankTwo.setToggleState (secondBank, juce::dontSendNotification);
+        bankOne.setBounds (1134, 517, 56, 36);
+        bankTwo.setBounds (1190, 517, 56, 36);
+        sources.setVisible (! cosmosMode);
+        sources.setBounds (10, by + (patching ? 18 : 32), 117, 40);
+        sources.setToggleState (patching, juce::dontSendNotification);
+        modStrip.setVisible (! cosmosMode && patching);
+        modStrip.setBounds (121, by + kMacroH, W - 132, kStripH);
+        for (int i = 0; i < kNumMacros; ++i)
+        {
+            const auto n = (size_t) i;
+            const bool show = ! cosmosMode || (i >= 4) == secondBank;
+            macroKnobs[n]->setVisible (show);
+            macroLabels[n].setVisible (show);
+            macroChips[n]->setVisible (! cosmosMode && patching);
+            if (cosmosMode)
+            {
+                const int x = 888 + (i % 4) * 92;
+                macroKnobs[n]->setBounds (x + 8, 558, 74, 74);
+                macroLabels[n].setJustificationType (juce::Justification::centred);
+                macroLabels[n].setBounds (x, 633, 90, 22);
+            }
+            else
+            {
+                const int x = 132 + i * 143, y = by + (patching ? 2 : 16);
+                macroKnobs[n]->setBounds (x, y, 68, 68);
+                macroLabels[n].setJustificationType (juce::Justification::centredLeft);
+                macroLabels[n].setBounds (x + 69, y + (patching ? 11 : 21), 75, 27);
+                macroChips[n]->setBounds (x + 67, y + 35, 58, 26);
+            }
+        }
+        repaint();
+    }
+
+    void layoutHeader()
+    {
+        cosmosBtn.setBounds (149, 4, 87, 48);
+        synthBtn.setBounds (236, 4, 65, 48);
+        labShortcut.setVisible (cosmosMode);
+        labShortcut.setBounds (304, 4, 60, 48);
+        for (int i = 0; i < tabs.size(); ++i)
+        {
+            tabs[i]->setVisible (! cosmosMode);
+            tabs[i]->setBounds (317 + i * 70, 4, 70, 48);
+        }
+        const int centreX = cosmosMode ? W / 2 : 1007;
+        const int width = cosmosMode ? 342 : 282;
+        prevBtn.setBounds (centreX - width / 2 - 39, 11, 33, 34);
+        presetBtn.setBounds (centreX - width / 2, 9, width, 38);
+        nextBtn.setBounds (centreX + width / 2 + 6, 11, 33, 34);
+        menuBtn.setBounds (1200, 4, 70, 48);
     }
 
     void resized() override
     {
-        miniR = { 14, 9, 38, 38 };
-        synthBtn.setBounds (176, 12, 80, 32);
-        cosmosBtn.setBounds (256, 12, 80, 32);
-        const int tabX0 = 356, tabX1 = 836;
-        const int tabW = juce::jmin (76, (tabX1 - tabX0) / juce::jmax (1, tabs.size()));
-        for (int i = 0; i < tabs.size(); ++i) tabs[i]->setBounds (tabX0 + i * tabW, 10, tabW, 36);
-        prevBtn.setBounds (852, 12, 30, 32);
-        presetBtn.setBounds (886, 6, 300, 44);
-        nextBtn.setBounds (1190, 12, 30, 32);
-        menuBtn.setBounds (1230, 12, 38, 32);
-
+        layoutHeader();
         const juce::Rectangle<int> content (0, kContentY, W, kContentH);
         for (auto& pg : pages) pg->setBounds (content);
-        cosmos->setBounds (content);
+        cosmos->setBounds (content.withHeight (H - kKeysH - kHeaderH));
         browser->setBounds (0, kContentY, W, kContentH + kMacroH + kStripH);
 
-        int y = kContentY + kContentH;
-        const int cellW = (W - 16) / kNumMacros;
-        for (int i = 0; i < kNumMacros; ++i)
-        {
-            juce::Rectangle<int> cell (8 + i * cellW + 3, y + 2, cellW - 6, kMacroH - 2);
-            macroCells[(size_t) i] = cell;
-            auto c = cell;
-            macroKnobs[(size_t) i]->setBounds (c.removeFromLeft (72).withSizeKeepingCentre (72, 72));
-            c.removeFromLeft (4);
-            auto text = c.withSizeKeepingCentre (c.getWidth(), 50);
-            macroLabels[(size_t) i].setBounds (text.removeFromTop (24));
-            macroChips[(size_t) i]->setBounds (text.removeFromTop (26).withWidth (58));
-        }
-        y += kMacroH;
-        modStrip.setBounds (112, y, W - 120, kStripH);
-        y += kStripH;
+        layoutMacros();
+        const int y = H - kKeysH;
         auto kr = juce::Rectangle<int> (0, y, W, kKeysH).reduced (10, 7);
         pitchWheel.setBounds (kr.removeFromLeft (30));
         kr.removeFromLeft (6);
@@ -350,7 +376,6 @@ public:
         if (planet != seenPlanet)
         {
             seenPlanet = planet;
-            mini.setup (planet, 30);
             cosmos->planetChanged();
             presetBtn.repaint();
         }
@@ -372,17 +397,15 @@ public:
         }
         else
             browser->refresh();
-        modStrip.refresh();
+        if (modStrip.isVisible()) modStrip.refresh();
         for (int i = 0; i < kNumMacros; ++i)
         {
-            macroKnobs[(size_t) i]->refreshMod();
-            macroChips[(size_t) i]->refresh();
+            if (macroKnobs[(size_t) i]->isVisible()) macroKnobs[(size_t) i]->refreshMod();
+            if (macroChips[(size_t) i]->isVisible()) macroChips[(size_t) i]->refresh();
         }
         pitchWheel.refresh();
         modWheel.refresh();
         meter.refresh();
-        miniTime = (now - t0) * 2.5;
-        repaint (miniR.expanded (12));
     }
 
     /** 0..6 synth tabs, 7 cosmos, 8 preset browser. */
@@ -418,12 +441,15 @@ private:
 
     void setCosmos (bool c)
     {
+        if (browser->isVisible()) openBrowser (false);
         cosmosMode = c;
         proc.cosmosView = c;
         synthBtn.setToggleState (! c, juce::dontSendNotification);
         cosmosBtn.setToggleState (c, juce::dontSendNotification);
         cosmos->setVisible (c);
         setTab (tab);
+        layoutHeader();
+        layoutMacros();
     }
 
     void openBrowser (bool open)
@@ -513,21 +539,19 @@ private:
     std::unique_ptr<CosmosView> cosmos;
     std::unique_ptr<PresetBrowser> browser;
     juce::TextButton prevBtn { "<" }, nextBtn { ">" };
-    juce::TextButton menuBtn { "menu" };
+    juce::TextButton menuBtn { "Menu" }, sources { "Mod sources" }, labShortcut { "Lab" };
+    juce::TextButton bankOne { "1-4" }, bankTwo { "5-8" };
+    bool secondBank = false, patching = false;
     PresetButton presetBtn;
     std::array<std::unique_ptr<Knob>, kNumMacros> macroKnobs;
     std::array<std::unique_ptr<ModChip>, kNumMacros> macroChips;
     std::array<juce::Label, kNumMacros> macroLabels;
-    std::array<juce::Rectangle<int>, kNumMacros> macroCells;
     ModStrip modStrip;
     Wheel pitchWheel, modWheel;
     Keys keys;
     OutMeter meter;
-    PlanetRenderer mini;
-    juce::Rectangle<int> miniR;
     int tab = 0, shownTheme = -1, seenPresetVersion = -1, seenPlanet = -1, seenThemeIndex = -1;
     bool cosmosMode = false;
-    double t0 = 0.0, miniTime = 0.0;
 };
 } // namespace planets
 

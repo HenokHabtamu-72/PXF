@@ -1092,11 +1092,21 @@ void PresetBrowser::paintLens (juce::Graphics& g)
         g.fillEllipse (juce::Rectangle<float> (R * 1.24f, R * 1.24f).withCentre (hc));
     }
 
+    for (int i = 0; i < 96; ++i)
+    {
+        const float angle = juce::MathConstants<float>::twoPi * (float) i / 96;
+        const juce::Point<float> dir (std::sin (angle), -std::cos (angle));
+        g.setColour (juce::Colours::black.withAlpha (i % 8 == 0 ? 0.68f : 0.38f));
+        g.drawLine ({ c + dir * (R - 1.5f), c + dir * (R - (i % 8 == 0 ? 7.5f : 4.5f)) }, 1.0f);
+    }
+    g.setColour (t.accent);
+    g.fillEllipse (c.x - 2.5f, c.y - R + 2.5f, 5.0f, 5.0f);
+
     if (e == nullptr) return;
     auto r = lensArea.reduced (22, 0);
     r.setTop ((int) lens.getBottom() + 18);
     g.setColour (t.text);
-    g.setFont (Fonts::ui (19.0f, true));
+    g.setFont (Fonts::title (23.0f));
     g.drawText (e->p->name, r.removeFromTop (26), juce::Justification::centredLeft, true);
     g.setColour (t.dim);
     g.setFont (Fonts::ui (14.0f));
@@ -1106,7 +1116,7 @@ void PresetBrowser::paintLens (juce::Graphics& g)
     r.removeFromTop (8);
     if (e->p->description.isNotEmpty())
     {
-        g.setFont (Fonts::regular (14.5f));
+        g.setFont (Fonts::regular (16.0f));
         g.setColour (t.text.withAlpha (0.82f));
         g.drawFittedText (e->p->description, r.removeFromTop (58), juce::Justification::topLeft, 3, 1.0f);
     }
@@ -1187,9 +1197,9 @@ void PresetBrowser::paint (juce::Graphics& g)
     auto head = getLocalBounds().reduced (20, 12).removeFromTop (34);
     head.setRight (search.getX() - 16);
     g.setColour (t.text);
-    g.setFont (Fonts::title (17.0f));
+    g.setFont (Fonts::title (24.0f));
     const juce::String title ("Presets");
-    const int tw = (int) std::ceil (textWidth (Fonts::title (17.0f), title));
+    const int tw = (int) std::ceil (textWidth (Fonts::title (24.0f), title));
     g.drawText (title, head.removeFromLeft (tw + 2), juce::Justification::centredLeft, false);
     head.removeFromLeft (12);
     g.setColour (t.dim);

@@ -17,7 +17,7 @@ const std::vector<Theme>& themes()
         { "Mars Dust",      C (0xff160b08), C (0xff3a1f17), C (0xff4f2c21), C (0xfff3e2d3), C (0xffb08a76), C (0xffff8a3d), C (0xfff6dcc8), C (0xffff8a3d), C (0xff26140f), C (0xff1a110e), C (0xffc9a48a), C (0xfff8eadf), 0.45f, false, false, true },
         { "Europa Ice",     C (0xff1f2a33), C (0xffdfe5e8), C (0xffb7c1c8), C (0xff22303a), C (0xff5a6670), C (0xff2f6bff), C (0xffbfe3ff), C (0xff2f6bff), C (0xffc9d1d6), C (0xff2f3a42), C (0xff2f3a42), C (0xfff2f6f8), 0.22f, true,  false, true },
         { "Jovian Storm",   C (0xff2a2119), C (0xffd8c7ae), C (0xffbba78a), C (0xff3a2b1e), C (0xff605141), C (0xffd9541e), C (0xfff2c89a), C (0xffd9541e), C (0xffc4b195), C (0xff2b231d), C (0xff2b231d), C (0xfff2e6d6), 0.38f, true,  false, true },
-        { "Saturn Gold",    C (0xff100e0b), C (0xff2a2620), C (0xff3d372d), C (0xffefe3c6), C (0xffa39577), C (0xffe8b33a), C (0xfff3e3b8), C (0xffe8b33a), C (0xff1b1814), C (0xff15130f), C (0xffd4b26a), C (0xfff6ecd2), 0.35f, false, false, true },
+        { "Saturn Gold",    C (0xff100f10), C (0xff292729), C (0xff474347), C (0xfffaf2df), C (0xffbbb1a5), C (0xffffb64b), C (0xffffe6ad), C (0xffffb64b), C (0xff19181a), C (0xff141315), C (0xffd8b674), C (0xfff6ecd2), 0.20f, false, false, true },
         { "Neptune Abyss",  C (0xff070c15), C (0xff142033), C (0xff22324b), C (0xffdfe8f5), C (0xff7f90aa), C (0xff46a7ff), C (0xffcfe6ff), C (0xff46a7ff), C (0xff0d1625), C (0xffaab2bc), C (0xffd2d7de), C (0xff10151d), 0.30f, false, true,  true },
         { "Venus Haze",     C (0xff2c261c), C (0xffe7dcc5), C (0xffccbea1), C (0xff4a3b28), C (0xff6a5e4b), C (0xffc8501f), C (0xfff2d4a0), C (0xffc8501f), C (0xffd6c9ae), C (0xff3a3d42), C (0xff3a3d42), C (0xffefe6d4), 0.38f, true,  false, true },
         { "Titan Smog",     C (0xff13110c), C (0xff2f2a1f), C (0xff433c2d), C (0xffeee1c2), C (0xffa2967a), C (0xffe39a2e), C (0xfff0dcae), C (0xffe39a2e), C (0xff211d15), C (0xff1a1712), C (0xff1a1712), C (0xfff2e8cf), 0.42f, false, false, true },
@@ -37,7 +37,7 @@ const std::vector<Theme>& themes()
         { "Quasar",         C (0xff0b0714), C (0xff22163a), C (0xff352452), C (0xffefe6ff), C (0xffa08cc2), C (0xff4be1ff), C (0xffdff8ff), C (0xff4be1ff), C (0xff170f28), C (0xff120c1d), C (0xffb3a6cc), C (0xfff6f0ff), 0.30f, false, false, true },
         { "Exo Teal",       C (0xff051011), C (0xff0f2a2b), C (0xff1d4042), C (0xffdef4f3), C (0xff7eaaa8), C (0xfff4a261), C (0xffd8f1ef), C (0xfff4a261), C (0xff0a1c1d), C (0xff0a1415), C (0xffa9b9b8), C (0xffeefaf9), 0.30f, false, false, true },
         { "Eclipse",        C (0xff000000), C (0xff060606), C (0xff1e1e1e), C (0xfff2f2f2), C (0xff8a8a8a), C (0xffffffff), C (0xffffffff), C (0xffffb300), C (0xff000000), C (0xff141414), C (0xff141414), C (0xffffffff), 0.10f, false, false, false },
-        { "Terra",          C (0xff0a0f09), C (0xff1f2a1c), C (0xff31402c), C (0xffe6efdc), C (0xff8fa287), C (0xffffb347), C (0xffe8f2d8), C (0xffffb347), C (0xff151d13), C (0xffe8e0cc), C (0xffe8e0cc), C (0xff1f2a1c), 0.36f, false, false, true },
+        { "Terra",          C (0xff080e12), C (0xff20292b), C (0xff3c484a), C (0xfff2f4ed), C (0xffa1b6b6), C (0xffff995e), C (0xffb9eee6), C (0xffff995e), C (0xff131a1e), C (0xff161b1e), C (0xffcdd9d6), C (0xfff6f4e8), 0.21f, false, false, true },
     };
     return t;
 }
@@ -77,8 +77,8 @@ namespace Fonts
 {
 namespace
 {
-    // Geist runs larger than the faces the layouts were first drawn with; one factor keeps every size in step.
-    constexpr float kScale = 0.86f;
+    // Keep the print scale consistent across the panel and the displays.
+    constexpr float kScale = 0.98f;
 
     juce::Typeface::Ptr face (const char* data, int size)
     {
@@ -92,9 +92,9 @@ namespace
         if (slot == nullptr) slot = face (data, size);
         return slot;
     }
-    juce::Typeface::Ptr regularFace()  { return get (faces().regular, BinaryData::GeistRegular_ttf, BinaryData::GeistRegular_ttfSize); }
-    juce::Typeface::Ptr mediumFace()   { return get (faces().medium, BinaryData::GeistMedium_ttf, BinaryData::GeistMedium_ttfSize); }
-    juce::Typeface::Ptr semiFace()     { return get (faces().semi, BinaryData::GeistSemiBold_ttf, BinaryData::GeistSemiBold_ttfSize); }
+    juce::Typeface::Ptr regularFace()  { return get (faces().regular, BinaryData::SpaceGroteskRegular_ttf, BinaryData::SpaceGroteskRegular_ttfSize); }
+    juce::Typeface::Ptr mediumFace()   { return get (faces().medium, BinaryData::SpaceGroteskMedium_ttf, BinaryData::SpaceGroteskMedium_ttfSize); }
+    juce::Typeface::Ptr semiFace()     { return get (faces().semi, BinaryData::SpaceGroteskBold_ttf, BinaryData::SpaceGroteskBold_ttfSize); }
     juce::Typeface::Ptr monoFace()     { return get (faces().mono, BinaryData::GeistMonoMedium_ttf, BinaryData::GeistMonoMedium_ttfSize); }
 }
 

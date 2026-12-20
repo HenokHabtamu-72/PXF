@@ -16,12 +16,18 @@ const float kMoonR[4] = { 7.0f, 5.5f, 6.5f, 4.5f };
 
 void releaseCosmosCaches() { for (auto& im : thumbCache()) im = {}; }
 
-namespace
-{
-} // namespace
-
 CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
 {
+    addAndMakeVisible (orbitData);
+    orbitData.setClickingTogglesState (true);
+    orbitData.onClick = [this] { repaint (sky); };
+    orbitData.setTooltip ("Show gravity, resonance, eclipses and the four orbit outputs");
+    addAndMakeVisible (scrollLeft);
+    addAndMakeVisible (scrollRight);
+    scrollLeft.setTooltip ("Scroll to earlier worlds");
+    scrollRight.setTooltip ("Scroll to later worlds");
+    scrollLeft.onClick = [this] { scrollStrip (-9 * cell); };
+    scrollRight.onClick = [this] { scrollStrip (9 * cell); };
     addAndMakeVisible (prevBtn);
     addAndMakeVisible (nextBtn);
     prevBtn.setTooltip ("Previous world");
@@ -39,18 +45,22 @@ CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
 void CosmosView::planetChanged()
 {
     const int pi = proc.planetIndex.load();
+    hoverPreset = -1;
+    firstRow = 0;
     worldPresets.clear();
     const auto& f = PresetLibrary::factory();
     for (size_t i = 0; i < f.size(); ++i)
         if (f[i].planet == pi) worldPresets.push_back ((int) i);
     themeBox.setSelectedItemIndex (proc.themeIndex.load(), juce::dontSendNotification);
+    for (int k = visibleRows; k < (int) worldPresets.size(); ++k)
+        if (worldPresets[(size_t) k] == proc.currentFactoryIndex) firstRow = k - visibleRows + 1;
     // keep the chosen world visible in the strip
     if (! thumbRects.empty() && stripR.getWidth() > 0)
     {
-        const int cell = thumbRects[0].getWidth();
+
         const int x = pi * cell - stripOffset;
         if (x < 0 || x + cell > stripR.getWidth())
-            stripOffset = juce::jlimit (0, juce::jmax (0, kNumPlanets * cell - stripR.getWidth()), pi * cell - stripR.getWidth() / 2);
+            stripOffset = juce::jlimit (0, juce::jmax (0, kNumPlanets * cell - stripR.getWidth()), (pi - 4) * cell);
     }
     for (auto& t : trails) t.clear();
     resized();
@@ -67,22 +77,30 @@ void CosmosView::themeChanged()
 void CosmosView::resized()
 {
     auto r = getLocalBounds();
-    stripR = r.removeFromBottom (86).reduced (8, 4);
-    infoR = r.removeFromRight (420).reduced (8, 6);
+    if (r.isEmpty()) return;
+    const bool initialLayout = stripR.isEmpty();
+    infoR = r.removeFromRight (420);
+    auto film = r.removeFromBottom (102).reduced (6, 7);
+    scrollLeft.setBounds (film.removeFromLeft (28).reduced (2, 14));
+    scrollRight.setBounds (film.removeFromRight (28).reduced (2, 14));
+    stripR = film;
+    const int world = proc.planetIndex.load();
+    if (initialLayout && world >= 9)
+        stripOffset = juce::jmin (kNumPlanets - 9, world - 4) * cell;
     sky = r;
     radius = juce::jmin ((float) sky.getHeight() * 0.33f, (float) sky.getWidth() * 0.19f);
     centre = { (float) sky.getCentreX(), (float) sky.getCentreY() + 6.0f };
     big.setup (proc.planetIndex.load(), juce::roundToInt (radius * 2.0f));
 
-    auto head = infoR.reduced (16, 12).removeFromTop (40);
-    nextBtn.setBounds (head.removeFromRight (34).withSizeKeepingCentre (32, 28));
-    prevBtn.setBounds (head.removeFromRight (38).withSizeKeepingCentre (32, 28));
-    auto tb = infoR.reduced (16, 12).removeFromBottom (28);
-    themeBox.setBounds (tb.removeFromRight (220));
-    presetListR = infoR.reduced (16, 12).withTrimmedTop (232).withTrimmedBottom (40);
-
+    orbitData.setBounds (30, sky.getBottom() - 49, 94, 30);
+    prevBtn.setBounds (30, 30, 30, 28);
+    nextBtn.setBounds (65, 30, 30, 28);
+    auto inner = infoR.reduced (30, 24);
+    themeBox.setBounds (inner.removeFromBottom (30).removeFromRight (220));
+    presetListR = inner.withTrimmedTop (103).withHeight (visibleRows * rowH);
+    scrollLeft.setEnabled (stripOffset > 0);
+    scrollRight.setEnabled (stripOffset + stripR.getWidth() < kNumPlanets * cell);
     thumbRects.clear();
-    const int cell = 66;
     for (int i = 0; i < kNumPlanets; ++i)
         thumbRects.push_back ({ stripR.getX() + i * cell - stripOffset, stripR.getY(), cell, stripR.getHeight() });
     stars = {};
@@ -95,18 +113,36 @@ void CosmosView::buildStars()
     juce::Image img (juce::Image::RGB, w, h, true);
     {
         juce::Graphics g (img);
-        g.fillAll (t.bg.darker (0.6f));
+        g.fillAll (t.bg.interpolatedWith (juce::Colour (0xff060d19), 0.46f));
         juce::Random rnd (4242);
         for (int k = 0; k < 3; ++k)
         {
             const float cx = rnd.nextFloat() * (float) w, cy = rnd.nextFloat() * (float) h;
             const float rr = (0.35f + 0.4f * rnd.nextFloat()) * (float) juce::jmax (w, h);
-            const auto c = (k == 0 ? t.accent : (k == 1 ? t.accent2 : t.mod)).withAlpha (0.07f);
+            const auto c = (k == 0 ? t.accent2 : juce::Colour (0xff48628a)).withAlpha (0.085f);
             juce::ColourGradient cg (c, cx, cy, c.withAlpha (0.0f), cx + rr, cy, true);
             g.setGradientFill (cg);
             g.fillEllipse (cx - rr, cy - rr, rr * 2.0f, rr * 2.0f);
         }
-        const int n = w * h / 700;
+        // Fixed registration marks are baked into the sky, outside the animation loop.
+        const float cx = centre.x, cy = centre.y;
+        g.setColour (t.accent2.withAlpha (0.045f));
+        for (int i = 0; i < 3; ++i)
+        {
+            const float rr = radius * (1.23f + (float) i * 0.36f);
+            g.drawEllipse (cx - rr, cy - rr, rr * 2, rr * 2, 0.85f);
+        }
+        g.drawHorizontalLine ((int) cy, 10, (float) w - 10);
+        g.drawVerticalLine ((int) cx, 10, (float) h - 10);
+        g.setColour (t.accent2.withAlpha (0.22f));
+        for (int y = -2; y <= 2; ++y)
+            for (int x = -4; x <= 4; ++x)
+            {
+                const int a = (int) cx + x * 94, b = (int) cy + y * 87;
+                g.fillRect (a - 3, b, 7, 1);
+                g.fillRect (a, b - 3, 1, 7);
+            }
+        const int n = w * h / 510;
         for (int i = 0; i < n; ++i)
         {
             const float x = rnd.nextFloat() * (float) w, y = rnd.nextFloat() * (float) h;
@@ -127,6 +163,18 @@ void CosmosView::buildStars()
                                   juce::Colours::black.withAlpha (0.55f), 0.0f, 0.0f, true);
         g.setGradientFill (vig);
         g.fillRect (0, 0, w, h);
+        g.setColour (wellText().withAlpha (0.27f));
+        for (int x : { 12, w - 13 })
+            for (int y : { 12, h - 13 })
+            {
+                g.fillRect (x == 12 ? x : x - 12, y, 13, 1);
+                g.fillRect (x, y == 12 ? y : y - 12, 1, 13);
+            }
+        for (int j = -13; j <= 13; ++j)
+        {
+            const int len = j % 5 == 0 ? 8 : 3;
+            for (int x : { 12, w - 12 - len }) g.fillRect (x, h / 2 + j * 10, len, 1);
+        }
     }
     stars = juce::NativeImageType().convert (img);
 }
@@ -174,12 +222,13 @@ void CosmosView::paintOrbits (juce::Graphics& g, bool front)
         }
         const float mr = kMoonR[i] * juce::jmax (0.8f, radius / 140.0f);
         const float out = proc.engine.display.orbOut[(size_t) i].load();
-        g.setColour (t.accent2.withAlpha (0.18f + 0.3f * out));
+        g.setColour (t.accent2.withAlpha (0.10f + 0.16f * std::abs (out)));
         g.fillEllipse (px - mr * 2.2f, py - mr * 2.2f, mr * 4.4f, mr * 4.4f);
         juce::ColourGradient mg (juce::Colours::white, px - mr * 0.5f, py - mr * 0.5f, t.accent2.darker (0.7f), px + mr, py + mr, true);
         g.setGradientFill (mg);
         g.fillEllipse (px - mr, py - mr, mr * 2.0f, mr * 2.0f);
-        g.setColour (wellText().withAlpha (0.6f));
+        if (! orbitData.getToggleState()) continue;
+        g.setColour (wellText().withAlpha (0.84f));
         g.setFont (Fonts::ui (12.5f));
         g.drawText ("Orb " + juce::String (i + 1), (int) (px + mr + 3.0f), (int) (py - 7.0f), 50, 14, juce::Justification::centredLeft, false);
     }
@@ -209,13 +258,13 @@ void CosmosView::paint (juce::Graphics& g)
             float peak = 0.0f;
             for (int j = 0; j < 8; ++j)
                 peak = juce::jmax (peak, std::abs (d.scope[(size_t) ((w - (ticks - k) * 8 + j + 4 * N) % N)]));
-            const float len = 2.0f + juce::jmin (1.0f, peak) * radius * 0.22f;
+            const float len = (k % 6 == 0 ? 9.0f : 3.0f) + juce::jmin (1.0f, peak) * radius * 0.22f;
             const float ang = juce::MathConstants<float>::twoPi * (float) k / (float) ticks;
             const float sx = std::sin (ang), cy = -std::cos (ang);
             halo.startNewSubPath (centre.x + r0 * sx, centre.y + r0 * cy);
             halo.lineTo (centre.x + (r0 + len) * sx, centre.y + (r0 + len) * cy);
         }
-        g.setColour (t.accent2.withAlpha (0.12f + 0.38f * energy));
+        g.setColour (t.accent2.withAlpha (0.26f + 0.52f * energy));
         g.strokePath (halo, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
@@ -253,109 +302,139 @@ void CosmosView::paint (juce::Graphics& g)
     paintOrbits (g, true);
     g.restoreState();
 
-    // overlay text in the sky
+    const int pi = proc.planetIndex.load();
+    const auto& info = planetInfo (pi);
+    const auto number = [] (int i) { return juce::String (i).paddedLeft ('0', 2); };
     {
-        const auto& info = planetInfo (proc.planetIndex.load());
-        auto r = sky.reduced (18, 14);
-        g.setColour (wellText().withAlpha (0.9f));
-        g.setFont (Fonts::ui (15.0f, true));
-        g.drawText ("Cosmos", r.removeFromTop (20), juce::Justification::topLeft, false);
+        // Keep the caption readable as inclined orbits cross it.
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xe005080c), 48, 106, juce::Colour (0x0005080c), 263, 106, true));
+        g.fillRect (0, 0, 270, 330);
+        g.setFont (Fonts::mono (14));
         g.setColour (wellDim());
-        g.setFont (Fonts::ui (14.0f));
-        g.drawText ("Moons are the orbit modulators; a transit across the world fires an eclipse", r.removeFromTop (20),
-                    juce::Justification::topLeft, false);
-        auto bottom = sky.reduced (18, 12).removeFromBottom (18);
+        g.drawText ("World " + number (pi + 1) + " / " + number (kNumPlanets), 110, 30, 170, 28, juce::Justification::centredLeft);
+        g.setColour (wellText());
+        g.setFont (Fonts::title (56).withExtraKerningFactor (-0.035f));
+        g.drawFittedText (info.name, 28, 67, 252, 56, juce::Justification::centredLeft, 1, 0.65f);
+        g.setColour (t.accent2);
+        g.setFont (Fonts::ui (16));
+        g.drawFittedText (juce::String (info.kind) + "   /   " + info.system, 31, 126, 242, 22, juce::Justification::centredLeft, 1);
+
+        g.setFont (Fonts::regular (15));
+        g.setColour (wellDim());
+        g.drawFittedText (info.fact, 31, 155, 202, 48, juce::Justification::topLeft, 3);
+    }
+    if (orbitData.getToggleState())
+    {
+        auto bar = sky.reduced (30, 24).withTrimmedLeft (121).removeFromBottom (20);
         const int lock = (int) proc.apvts.getRawParameterValue ("orb_lock")->load();
         const float grav = proc.apvts.getRawParameterValue ("orb_gravity")->load();
-        g.setFont (Fonts::mono (13.0f));
-        g.drawText ("Gravity " + juce::String (grav, 2) + juce::String (juce::CharPointer_UTF8 ("\xc3\x97")) + "    Resonance "
-                    + Choices::orbitLocks()[lock].toLowerCase() + "    Eclipses " + juce::String (proc.engine.display.eclipses.load()),
-                    bottom, juce::Justification::centredLeft, false);
-        juce::ignoreUnused (info);
+        auto reading = [&] (const juce::String& label, const juce::String& value, int width)
+        {
+            auto field = bar.removeFromLeft (width);
+            g.setFont (Fonts::ui (14));
+            g.setColour (wellDim());
+            g.drawText (label, field.removeFromLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label)) + 9),
+                        juce::Justification::centredLeft);
+            g.setFont (Fonts::mono (14));
+            g.setColour (wellText());
+            g.drawText (value, field, juce::Justification::centredLeft);
+        };
+        reading ("Gravity", juce::String (grav, 2) + juce::String (juce::CharPointer_UTF8 ("\xc3\x97")), 120);
+        reading ("Resonance", Choices::orbitLocks()[lock], 210);
+        reading ("Eclipses", juce::String (proc.engine.display.eclipses.load()), 114);
+
+        // Monitor the modulation signals sent by the four moons.
+        const int x = sky.getRight() - 147;
+        for (int i = 0; i < kNumOrbits; ++i)
+        {
+            const int y = sky.getBottom() - 82 + i * 18;
+            g.setFont (Fonts::mono (13));
+            g.setColour (wellDim());
+            g.drawText ("Orb " + juce::String (i + 1), x, y - 8, 40, 16, juce::Justification::centredLeft);
+            float level = std::abs (proc.engine.display.orbOut[(size_t) i].load());
+            for (int k = 0; k < 18; ++k)
+            {
+                g.setColour (t.accent2.withAlpha (level * 18 > (float) k ? 0.93f : 0.17f));
+                g.fillRect (x + 45 + k * 4, y - 3, 2, 6);
+            }
+        }
     }
 
-    // info panel
     {
-        const int pi = proc.planetIndex.load();
-        const auto& info = planetInfo (pi);
-        drawPanel (g, infoR.toFloat(), {});
-        auto a = infoR.reduced (16, 12);
-        auto head = a.removeFromTop (40);
+        auto inner = infoR.reduced (30, 24);
+        auto header = inner.removeFromTop (33);
         g.setColour (t.text);
-        g.setFont (Fonts::ui (26.0f, true));
-        g.drawFittedText (juce::String (info.name), head.withTrimmedRight (80), juce::Justification::centredLeft, 1, 0.6f);
+        g.setFont (Fonts::title (29).withExtraKerningFactor (-0.02f));
+        g.drawText ("World presets", header, juce::Justification::centredLeft);
         g.setColour (t.dim);
-        g.setFont (Fonts::ui (15.0f));
-        g.drawText (sentenceCase (juce::String (info.kind)) + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + juce::String (info.system),
-                    a.removeFromTop (22), juce::Justification::centredLeft, false);
-        a.removeFromTop (10);
-        g.setFont (Fonts::ui (13.0f));
-        g.drawText ("Sound", a.removeFromTop (16), juce::Justification::centredLeft, false);
-        g.setColour (t.text);
-        g.setFont (Fonts::regular (16.5f));
-        g.drawFittedText (info.sound, a.removeFromTop (48), juce::Justification::topLeft, 3, 0.9f);
-        g.setColour (t.dim);
-        g.setFont (Fonts::ui (13.0f));
-        g.drawText ("Fact", a.removeFromTop (16), juce::Justification::centredLeft, false);
-        g.setColour (t.text.withAlpha (0.85f));
-        g.setFont (Fonts::regular (16.0f));
-        g.drawFittedText (info.fact, a.removeFromTop (44), juce::Justification::topLeft, 2, 0.9f);
-        a.removeFromTop (8);
-        g.setColour (t.dim);
-        g.setFont (Fonts::ui (13.0f));
-        g.drawText ("Sounds of this world", a.removeFromTop (16), juce::Justification::centredLeft, false);
-
+        g.setFont (Fonts::mono (14));
+        g.drawText (juce::String ((int) worldPresets.size()) + " sounds", header, juce::Justification::centredRight);
+        g.setFont (Fonts::regular (18));
+        g.drawFittedText (info.sound, inner.removeFromTop (57), juce::Justification::centredLeft, 2);
+        drawWell (g, presetListR.expanded (4, 4).toFloat(), 6.0f);
         presetRows.clear();
         auto list = presetListR;
-        const int rh = 24;
         const auto& f = PresetLibrary::factory();
-        for (size_t k = 0; k < worldPresets.size() && list.getHeight() >= rh; ++k)
+        for (int k = firstRow; k < (int) worldPresets.size() && list.getHeight() >= rowH; ++k)
         {
-            auto row = list.removeFromTop (rh);
+            auto row = list.removeFromTop (rowH);
             presetRows.push_back (row);
-            const auto& pr = f[(size_t) worldPresets[k]];
-            const bool cur = worldPresets[k] == proc.currentFactoryIndex;
-            if (cur || (int) k == hoverPreset)
+            const int index = worldPresets[(size_t) k];
+            const auto& pr = f[(size_t) index];
+            const bool cur = index == proc.currentFactoryIndex;
+            if (cur || k - firstRow == hoverPreset)
             {
-                g.setColour (t.text.withAlpha (cur ? 0.075f : 0.045f));
-                g.fillRoundedRectangle (row.toFloat(), 4.0f);
+                g.setColour (wellText().withAlpha (cur ? 0.13f : 0.065f));
+                g.fillRoundedRectangle (row.toFloat(), 3.0f);
             }
             if (cur)
             {
                 g.setColour (t.accent);
-                g.fillRect (row.getX(), row.getY() + 5, 2, row.getHeight() - 10);
+                g.fillRect (row.getX(), row.getY() + 3, 3, row.getHeight() - 6);
             }
-            g.setColour (t.text);
-            g.setFont (Fonts::ui (15.5f, cur));
-            g.drawText (pr.name, row.withTrimmedLeft (10), juce::Justification::centredLeft, false);
-            g.setColour (t.dim);
-            g.setFont (Fonts::ui (13.5f));
-            g.drawText (pr.category, row.withTrimmedRight (8), juce::Justification::centredRight, false);
+            g.setColour (cur ? wellText() : wellDim());
+            g.setFont (Fonts::mono (13));
+            g.drawText (number (k + 1), row.removeFromLeft (40), juce::Justification::centred);
+            g.setColour (wellDim());
+            g.setFont (Fonts::ui (14));
+            g.drawText (pr.category, row.removeFromRight (92).withTrimmedRight (13), juce::Justification::centredRight);
+            g.setColour (wellText());
+            g.setFont (Fonts::ui (17, cur));
+            g.drawFittedText (pr.name, row, juce::Justification::centredLeft, 1);
         }
-        g.setColour (t.dim);
-        g.setFont (Fonts::ui (13.0f));
-        g.drawText ("Finish", infoR.reduced (16, 12).removeFromBottom (28), juce::Justification::centredLeft, false);
+        if ((int) worldPresets.size() > visibleRows)
+        {
+            const float unit = (float) presetListR.getHeight() / (float) worldPresets.size();
+            g.setColour (wellDim());
+            g.fillRect ((float) presetListR.getRight() - 2, (float) presetListR.getY() + unit * (float) firstRow, 2.0f, unit * visibleRows);
+        }
+        auto finish = inner.removeFromBottom (30);
+        g.setColour (t.text);
+        g.setFont (Fonts::ui (16, true));
+        g.drawText ("Finish", finish, juce::Justification::centredLeft);
+        drawGroove (g, (float) inner.getX(), (float) inner.getRight(), (float) finish.getY() - 12);
+        g.setFont (Fonts::title (23));
+        g.setColour (t.text);
+        g.drawText ("Macros", inner.getX(), 461, 170, 36, juce::Justification::centredLeft);
     }
 
     // world strip
     {
-        drawWell (g, stripR.toFloat(), 8.0f);
+        g.setColour (theme().frame);
+        g.fillRect (0, sky.getBottom(), sky.getWidth(), 102);
         g.saveState();
         g.reduceClipRegion (stripR);
-        const int pi = proc.planetIndex.load();
         for (int i = 0; i < kNumPlanets; ++i)
         {
             auto r = thumbRects[(size_t) i];
             if (r.getRight() < stripR.getX() || r.getX() > stripR.getRight()) continue;
             if (i == pi)
             {
-                g.setColour (wellText().withAlpha (0.08f));
-                g.fillRoundedRectangle (r.reduced (2).toFloat(), 6.0f);
                 g.setColour (t.accent);
-                g.fillRoundedRectangle (juce::Rectangle<float> (14.0f, 2.0f).withCentre ({ (float) r.getCentreX(), (float) r.getBottom() - 3.0f }), 1.0f);
+                g.fillRoundedRectangle (juce::Rectangle<float> (44.0f, 2.0f).withCentre ({ (float) r.getCentreX(), (float) r.getBottom() - 3.0f }), 1.0f);
             }
             const auto& img = thumbCache()[(size_t) i];
-            auto box = r.reduced (6).withTrimmedBottom (14);
+            auto box = r.reduced (9).withTrimmedBottom (17);
             g.setOpacity (1.0f);
             if (img.isValid())
                 g.drawImageWithin (img, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::RectanglePlacement::centred);
@@ -364,8 +443,8 @@ void CosmosView::paint (juce::Graphics& g)
                 g.setColour (t.outline);
                 g.drawEllipse (box.toFloat().withSizeKeepingCentre (30.0f, 30.0f), 1.0f);
             }
-            g.setColour (i == pi ? wellText() : wellDim());
-            g.setFont (Fonts::ui (12.5f, i == pi));
+            g.setColour (i == pi ? t.text : t.dim);
+            g.setFont (Fonts::ui (15.0f, i == pi));
             g.drawFittedText (juce::String (planetInfo (i).name), r.removeFromBottom (18).withTrimmedBottom (4), juce::Justification::centred, 1, 0.7f);
         }
         g.restoreState();
@@ -405,6 +484,9 @@ void CosmosView::refresh (double now)
 
 void CosmosView::mouseDown (const juce::MouseEvent& e)
 {
+    draggingScroll = (int) worldPresets.size() > visibleRows && presetListR.contains (e.getPosition())
+                     && e.x >= presetListR.getRight() - 10;
+    if (draggingScroll) { mouseDrag (e); return; }
     if (stripR.contains (e.getPosition()))
     {
         for (int i = 0; i < kNumPlanets; ++i)
@@ -414,13 +496,22 @@ void CosmosView::mouseDown (const juce::MouseEvent& e)
                 return;
             }
     }
-    for (size_t k = 0; k < presetRows.size(); ++k)
+    for (size_t k = 0; k < presetRows.size() && k + (size_t) firstRow < worldPresets.size(); ++k)
         if (presetRows[k].contains (e.getPosition()))
         {
-            if (onLoadFactoryPreset) onLoadFactoryPreset (worldPresets[k]);
+            if (onLoadFactoryPreset) onLoadFactoryPreset (worldPresets[(size_t) firstRow + k]);
             repaint (infoR);
             return;
         }
+}
+
+void CosmosView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! draggingScroll || (int) worldPresets.size() <= visibleRows) return;
+    const float fraction = (float) (e.y - presetListR.getY()) / (float) presetListR.getHeight();
+    firstRow = juce::jlimit (0, (int) worldPresets.size() - visibleRows,
+                             juce::roundToInt (fraction * (float) worldPresets.size()) - visibleRows / 2);
+    repaint (infoR);
 }
 
 void CosmosView::mouseMove (const juce::MouseEvent& e)
@@ -428,17 +519,36 @@ void CosmosView::mouseMove (const juce::MouseEvent& e)
     int h = -1;
     for (size_t k = 0; k < presetRows.size(); ++k)
         if (presetRows[k].contains (e.getPosition())) h = (int) k;
+    setTooltip (sky.contains (e.getPosition()) ? "Each moon is an orbit modulator. Crossing the planet triggers an eclipse." : "");
+    setMouseCursor (h >= 0 || stripR.contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     if (h != hoverPreset) { hoverPreset = h; repaint (infoR); }
+}
+
+void CosmosView::mouseExit (const juce::MouseEvent&)
+{
+    hoverPreset = -1;
+    repaint (infoR);
+}
+
+void CosmosView::scrollStrip (int delta)
+{
+    stripOffset = juce::jlimit (0, juce::jmax (0, kNumPlanets * cell - stripR.getWidth()), stripOffset + delta);
+    for (int i = 0; i < (int) thumbRects.size(); ++i)
+        thumbRects[(size_t) i].setX (stripR.getX() + i * cell - stripOffset);
+    scrollLeft.setEnabled (stripOffset > 0);
+    scrollRight.setEnabled (stripOffset + stripR.getWidth() < kNumPlanets * cell);
+    repaint (stripR);
 }
 
 void CosmosView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (! stripR.contains (e.getPosition())) return;
-    const int cell = thumbRects.empty() ? 66 : thumbRects[0].getWidth();
-    stripOffset = juce::jlimit (0, juce::jmax (0, kNumPlanets * cell - stripR.getWidth()),
-                                stripOffset - juce::roundToInt ((w.deltaY + w.deltaX) * 240.0f));
-    resized();
-    repaint (stripR);
+    if (stripR.contains (e.getPosition()))
+        scrollStrip (-juce::roundToInt ((w.deltaY + w.deltaX) * 240.0f));
+    if (presetListR.contains (e.getPosition()) && w.deltaY != 0.0f)
+    {
+        firstRow = juce::jlimit (0, juce::jmax (0, (int) worldPresets.size() - visibleRows), firstRow + (w.deltaY > 0 ? -1 : 1));
+        repaint (infoR);
+    }
 }
 
 } // namespace planets
