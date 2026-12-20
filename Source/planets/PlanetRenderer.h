@@ -40,7 +40,7 @@ public:
     int planet() const noexcept { return index; }
 
     /** Draws centred at c. time (seconds) turns the world; glow 0..1 brightens the atmosphere. */
-    void draw (juce::Graphics& g, juce::Point<float> c, double time, float glow = 0.0f);
+    void draw (juce::Graphics& g, juce::Point<float> c, double time, float glow = 0.0f, double turns = 0.0);
 
     /** A still image of a world (thumbnails). */
     static juce::Image snapshot (int planetIndex, int diameterPx, double time = 0.0);
@@ -58,13 +58,13 @@ private:
     };
 
     void build();
-    void renderSurface (double time);
+    void renderSurface (double time, double turns);
 
     int index = -1, diam = 0, canvas = 0;
     std::shared_ptr<const PlanetMaps> maps;
     std::vector<Px> pix;
     juce::Image surface, ringBack, ringFront, halo;
-    double lastTime = -1.0;
+    double lastTime = -1.0, lastTurns = 0.0;
     juce::Colour atmo;
     float spinRate = 0.02f, cloudRate = 0.03f, emissionAmt = 0.0f;
 };

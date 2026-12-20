@@ -16,6 +16,13 @@ class CosmosView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit CosmosView (PlanetsProcessor& p);
+    ~CosmosView() override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void visibilityChanged() override;
+   #if defined (PLANETS_OFFLINE_TOOL)
+    juce::Image fullScreenSnapshot();
+   #endif
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -34,6 +41,15 @@ public:
     std::function<void (int)> onThemeChosen;
 
 private:
+    class PlanetScreen;
+    std::unique_ptr<PlanetScreen> screen;
+    juce::TextButton expand { "Full screen" };
+    void openScreen();
+    void beginSpin();
+    void dragSpin (const juce::MouseEvent&, float diameter);
+    bool turning = false;
+    double turns = 0, dragStart = 0;
+    int lastPlanet = -1;
     void buildStars();
     void scrollStrip (int delta);
     static constexpr int cell = 88, visibleRows = 8, rowH = 37;

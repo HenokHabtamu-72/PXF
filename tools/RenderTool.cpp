@@ -773,6 +773,13 @@ int main (int argc, char* argv[])
             if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
             std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
         }
+        if (pe != nullptr)
+        {
+            const auto file = outDir.getChildFile ("fullscreen.png");
+            file.deleteFile();
+            if (auto os = file.createOutputStream())
+                juce::PNGImageFormat().writeImageToStream (pe->fullScreenSnapshot(), *os);
+        }
         return 0;
     }
 

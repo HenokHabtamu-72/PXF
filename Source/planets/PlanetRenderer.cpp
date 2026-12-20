@@ -99,6 +99,9 @@ std::shared_ptr<const PlanetMaps> loadPlanetMaps (int planetIndex)
     const juce::String id (planetInfo (planetIndex).id);
 
     auto alb = loadResource (id + "_albedo_jpg");
+    // Limit the decoded Blue Marble texture to the detail visible on the largest globe.
+    if (alb.isValid() && alb.getWidth() > 2048)
+        alb = alb.rescaled (2048, 1024, juce::Graphics::mediumResamplingQuality);
     if (alb.isValid())
     {
         m->w = alb.getWidth();
@@ -119,7 +122,8 @@ std::shared_ptr<const PlanetMaps> loadPlanetMaps (int planetIndex)
     }
 
     auto cl = loadResource (id + "_clouds_jpg");
-    if (cl.isValid()) toGrey (cl, m->cw, m->ch, m->clouds);
+    if (cl.isValid())
+        toGrey (cl.rescaled (m->w, m->h, juce::Graphics::mediumResamplingQuality), m->cw, m->ch, m->clouds);
     auto em = loadResource (id + "_emission_jpg");
     if (em.isValid()) toGrey (em, m->ew, m->eh, m->emission);
 
@@ -320,22 +324,32 @@ void PlanetRenderer::build()
     lastTime = -1.0;
 }
 
-void PlanetRenderer::renderSurface (double time)
+void PlanetRenderer::renderSurface (double time, double turns)
 {
-    if (time == lastTime) return;
+    if (time == lastTime && turns == lastTurns) return;
+    lastTurns = turns;
     lastTime = time;
 
     const auto& m = *maps;
     const int W = m.w, H = m.h;
-    const float su = (float) (std::fmod (time * (double) spinRate, 1.0) * (double) W);
+    const bool earth = index == 2;
+    const auto longitude = [=] (float rate)
+    {
+        // Positive world rotation moves visible features eastward. Keep cloud and surface
+        // coordinates in range even during negative drags and retrograde rotations.
+        const double phase = (earth ? 0.055 : 0.0) - turns - time * (double) rate;
+        return (float) ((phase - std::floor (phase)) * (double) W);
+    };
+    const float su = longitude (spinRate);
     const bool hasClouds = ! m.clouds.empty() && m.cw == W && m.ch == H;
-    const float cu = (float) (std::fmod (time * (double) cloudRate, 1.0) * (double) W);
+    const float cu = longitude (cloudRate);
     const bool hasEm = ! m.emission.empty() && emissionAmt > 0.0f;
     const float ex = hasEm ? (float) m.ew / (float) W : 0.0f;
     const float ey = hasEm ? (float) m.eh / (float) H : 0.0f;
 
     const juce::String id (planetInfo (index).id);
     float cr = 245.0f, cg = 246.0f, cb = 250.0f, cloudOpacity = 0.92f;
+    if (earth) cloudOpacity = 0.58f;
     if (id == "titan") { cr = 222.0f; cg = 160.0f; cb = 80.0f; cloudOpacity = 0.6f; }
     if (id == "gj1214b") { cr = 214.0f; cg = 224.0f; cb = 230.0f; }
     float er = 255.0f, eg = 120.0f, eb = 35.0f;
@@ -363,6 +377,16 @@ void PlanetRenderer::renderSurface (double time)
         float g = (float) ((a00 >> 8) & 255) * w00 + (float) ((a01 >> 8) & 255) * w01 + (float) ((a10 >> 8) & 255) * w10 + (float) ((a11 >> 8) & 255) * w11;
         float b = (float) (a00 & 255) * w00 + (float) (a01 & 255) * w01 + (float) (a10 & 255) * w10 + (float) (a11 & 255) * w11;
 
+        float spec = p.spec;
+        if (earth)
+        {
+            // Reduce glare over land and bring out the deep blue of open water.
+            const float ocean = clamp01f ((b - r - 9.0f) * 0.04f);
+            spec *= 0.18f * ocean;
+            r += ocean * 6.0f;
+            g += ocean * 22.0f;
+            b += ocean * 42.0f;
+        }
         if (hasClouds)
         {
             float uc = p.u0 + cu;
@@ -380,10 +404,10 @@ void PlanetRenderer::renderSurface (double time)
             b += (cb - b) * a;
         }
 
-        const float l = p.light;
-        r = r * l + p.spec * 235.0f + ar * p.rim;
-        g = g * l + p.spec * 238.0f + ag * p.rim;
-        b = b * l + p.spec * 245.0f + ab * p.rim;
+        const float l = earth ? 0.04f + 1.09f * p.light : p.light;
+        r = r * l + spec * 235.0f + ar * p.rim;
+        g = g * l + spec * 238.0f + ag * p.rim;
+        b = b * l + spec * 245.0f + ab * p.rim;
 
         if (hasEm)
         {
@@ -398,10 +422,10 @@ void PlanetRenderer::renderSurface (double time)
     }
 }
 
-void PlanetRenderer::draw (juce::Graphics& g, juce::Point<float> c, double time, float glow)
+void PlanetRenderer::draw (juce::Graphics& g, juce::Point<float> c, double time, float glow, double turns)
 {
     if (! surface.isValid()) return;
-    renderSurface (time);
+    renderSurface (time, turns);
     const int x = juce::roundToInt (c.x - (float) canvas * 0.5f);
     const int y = juce::roundToInt (c.y - (float) canvas * 0.5f);
     g.setOpacity (1.0f);   // images take the alpha of the current colour

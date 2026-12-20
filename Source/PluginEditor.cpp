@@ -408,6 +408,10 @@ public:
         meter.refresh();
     }
 
+   #if defined (PLANETS_OFFLINE_TOOL)
+    juce::Image fullScreenSnapshot() { return cosmos->fullScreenSnapshot(); }
+   #endif
+
     /** 0..6 synth tabs, 7 cosmos, 8 preset browser. */
     void showView (int v)
     {
@@ -630,6 +634,10 @@ void PlanetsEditor::timerCallback()
 {
     if (view != nullptr) view->tick();
 }
+
+#if defined (PLANETS_OFFLINE_TOOL)
+juce::Image PlanetsEditor::fullScreenSnapshot() { return view->fullScreenSnapshot(); }
+#endif
 
 int PlanetsEditor::getNumScreenshotViews() const { return planets::kNumTabs + 2; }
 

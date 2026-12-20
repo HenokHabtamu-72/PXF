@@ -15,6 +15,9 @@ public:
     void resized() override;
 
     /** Offline screenshots (planets_render shot). */
+   #if defined (PLANETS_OFFLINE_TOOL)
+    juce::Image fullScreenSnapshot();
+   #endif
     int getNumScreenshotViews() const;
     void showScreenshotView (int v);
     void advanceForScreenshot();

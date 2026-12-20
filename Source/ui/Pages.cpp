@@ -15,7 +15,6 @@ void setupCaption (juce::Label& l, juce::Component& parent, const juce::String& 
 {
     l.setText (sentenceCase (text), juce::dontSendNotification);
     l.setFont (Fonts::ui (13.0f));
-    l.setColour (juce::Label::textColourId, theme().dim);
     l.setJustificationType (juce::Justification::centredLeft);
     l.setInterceptsMouseClicks (false, false);
     parent.addAndMakeVisible (l);

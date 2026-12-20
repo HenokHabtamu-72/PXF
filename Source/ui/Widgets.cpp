@@ -230,7 +230,7 @@ juce::Colour wellText()
 juce::Colour wellDim()
 {
     const auto& t = theme();
-    return t.light ? wellText().withAlpha (0.55f) : t.dim;
+    return t.light ? wellText().withAlpha (0.73f) : t.dim;
 }
 
 juce::Colour wellGrid() { return wellText().withAlpha (0.08f); }
