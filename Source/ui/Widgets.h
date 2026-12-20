@@ -52,7 +52,7 @@ private:
 };
 
 /** Button styles, set with setButtonStyle(): plain keys by default. */
-enum class ButtonStyle { key, led, tab, segment, icon };
+enum class ButtonStyle { key, led, tab, segment, icon, overlay };
 void setButtonStyle (juce::Button&, ButtonStyle);
 
 // --------------------------------------------------------------------------------------------

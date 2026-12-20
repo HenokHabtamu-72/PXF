@@ -407,8 +407,27 @@ void PlanetsLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
 {
     auto r = b.getLocalBounds().toFloat();
     over = over && b.isEnabled();
+    if (b.getButtonText() == "<" || b.getButtonText() == ">")
+    {
+        if (over || down)
+        {
+            g.setColour (palette().text.withAlpha (down ? 0.15f : 0.075f));
+            g.fillEllipse (r.withSizeKeepingCentre (26, 26));
+        }
+        return;
+    }
     switch (styleOf (b))
     {
+        case ButtonStyle::overlay:
+        {
+            const bool on = b.getToggleState();
+            auto frame = r.reduced (1.5f);
+            g.setColour (juce::Colour (0xff070910).withAlpha (down || on ? 0.95f : 0.70f));
+            g.fillRoundedRectangle (frame, 5);
+            g.setColour (wellText().withAlpha (b.hasKeyboardFocus (false) || on ? 0.86f : over ? 0.65f : 0.26f));
+            g.drawRoundedRectangle (frame, 5, 1);
+            return;
+        }
         case ButtonStyle::tab:
             return;
         case ButtonStyle::segment:
@@ -449,16 +468,26 @@ void PlanetsLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b,
     }
     switch (style)
     {
+        case ButtonStyle::overlay:
+            g.setFont (Fonts::ui (15.5f, on));
+            g.setColour (wellText().withAlpha (over || on ? 1.0f : 0.9f));
+            g.drawText (text, r, juce::Justification::centred);
+            return;
         case ButtonStyle::tab:
         {
-            g.setFont (Fonts::ui (17.0f, on));
+            g.setFont (on ? Fonts::title (16.5f) : Fonts::ui (16.5f));
             g.setColour ((on || over ? t.text : t.dim).withMultipliedAlpha (alpha));
             g.drawText (text, r, juce::Justification::centred, false);
             if (on)
             {
                 const float tw = textWidth (g.getCurrentFont(), text);
                 g.setColour (t.accent);
-                g.fillRect (r.getCentreX() - tw * 0.5f, r.getBottom() - 6, tw, 2.0f);
+                g.fillEllipse (r.getCentreX() - tw * 0.5f - 9.0f, r.getCentreY() - 2.0f, 4.0f, 4.0f);
+            }
+            if (b.hasKeyboardFocus (false))
+            {
+                g.setColour (t.text.withAlpha (0.66f));
+                g.drawRoundedRectangle (r.reduced (2), 4.0f, 1.0f);
             }
             return;
         }
@@ -736,10 +765,9 @@ void Knob::paint (juce::Graphics& g)
     const auto sq = b.withSizeKeepingCentre (size, size);
     const auto c = sq.getCentre();
     const float outer = size * 0.5f - 1.0f;
-    const float tickLen = juce::jlimit (3.0f, 5.5f, size * 0.085f);
-    const float gap = juce::jlimit (2.0f, 3.5f, size * 0.05f);
-    const float inner = outer - tickLen;
-    const float bodyR = inner - gap;
+    const float track = outer - 2.6f;
+    const float inner = track - 1.5f;
+    const float bodyR = track - juce::jlimit (3.0f, 5.5f, size * 0.067f);
 
     const float n = normOf (getValue());
     const float ang = kStartAngle + n * kSweep;
@@ -749,22 +777,26 @@ void Knob::paint (juce::Graphics& g)
     const float mhi = modded ? juce::jlimit (0.0f, 1.0f, n + modHi) + 1.0e-4f : -1.0f;
     const float alpha = enabled ? 1.0f : 0.45f;
 
-    // printed scale: lit from zero to the value; modulation range in the accent colour
-    const int ticks = size >= 46.0f ? 25 : (size >= 34.0f ? 19 : 13);
-    const int centreTick = ticks / 2;
-    for (int i = 0; i < ticks; ++i)
+    // The outer arc shows the modulation range independently of the base value.
+    auto arc = [&] (float radius, float from, float to, juce::Colour colour, float width)
     {
-        const float tn = (float) i / (float) (ticks - 1);
-        const float a = kStartAngle + tn * kSweep;
-        const bool major = i == 0 || i == ticks - 1 || (bipolarParam && i == centreTick);
-        const float len = major ? tickLen : tickLen * 0.62f;
-        juce::Colour col;
-        if (dropHover)                     col = t.accent.withAlpha (0.85f);
-        else if (tn >= mlo && tn <= mhi)   col = t.accent.withAlpha (0.92f);
-        else if (tn >= lo && tn <= hi)     col = t.text.withAlpha (0.9f);
-        else                               col = t.text.withAlpha (0.26f);
-        g.setColour (col.withMultipliedAlpha (alpha));
-        g.drawLine ({ c.getPointOnCircumference (inner, a), c.getPointOnCircumference (inner + len, a) }, major ? 1.35f : 1.15f);
+        if (to - from < 0.001f) return;
+        juce::Path path;
+        path.addCentredArc (c.x, c.y, radius, radius, 0, kStartAngle + from * kSweep, kStartAngle + to * kSweep, true);
+        g.setColour (colour.withMultipliedAlpha (alpha));
+        g.strokePath (path, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    };
+    const float stroke = juce::jlimit (1.45f, 2.6f, size * 0.034f);
+    arc (track, 0, 1, t.text.withAlpha (t.light ? 0.24f : 0.16f), stroke);
+    const auto colour = t.accent.interpolatedWith (t.text, hot ? 0.35f : 0.03f);
+    if (dropHover) arc (track, 0, 1, t.accent, stroke + 0.65f);
+    else arc (track, lo, hi, colour, stroke);
+    if (modded) arc (outer, mlo, mhi, t.text.withAlpha (0.8f), 1.15f);
+    if (bipolarParam)
+    {
+        g.setColour (t.text.withAlpha (0.65f * alpha));
+        const float a = kStartAngle + zeroN * kSweep;
+        g.drawLine ({ c.getPointOnCircumference (track - 1.6f, a), c.getPointOnCircumference (track + 1.6f, a) }, 1.0f);
     }
 
     if (numerals)

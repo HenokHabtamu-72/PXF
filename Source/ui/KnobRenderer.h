@@ -10,7 +10,7 @@ struct KnobLook
 {
     juce::Colour cap, capTop, panel;
     bool metal = false;     // spun-metal body (silver knobs)
-    bool insert = false;    // separate metal top insert ("silver top")
+    bool insert = false;    // inset satin face
     bool knurl = true;      // knurled edge
     bool light = false;     // light panel: softer shadow
 
@@ -32,7 +32,7 @@ public:
     static int pad (int diameterPx) noexcept { return (int) std::ceil ((float) diameterPx * 0.22f) + 2; }
 
     /** Radius of the top insert as a fraction of the body radius (0 when there is none). */
-    static float insertRadius (const KnobLook& look) noexcept { return look.insert ? 0.64f : 0.0f; }
+    static float insertRadius (const KnobLook& look) noexcept { return look.insert ? 0.83f : 0.0f; }
 
     /** Draws a complete knob into r (the body's bounds): cached body, then the pointer at angle (radians,
         0 = up, clockwise). The body is snapped to the device pixel grid so it is copied, not resampled;

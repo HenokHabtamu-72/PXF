@@ -53,7 +53,7 @@ public:
         auto& displays = juce::Desktop::getInstance().getDisplays();
         const auto* monitor = displays.getDisplayForRect (owner.getScreenBounds());
         if (monitor == nullptr) return;
-        const auto bounds = monitor->totalArea;
+        const auto bounds = monitor->logicalBounds.toNearestInt();
         setBounds (bounds);
         addToDesktop (0);
         setBounds (bounds);
@@ -149,12 +149,14 @@ public:
         {
             g.setFont (Fonts::ui (16));
             g.setColour (juce::Colours::white.withAlpha (alpha * 0.76f));
-            g.drawText ("Drag to rotate     /     Esc to exit", getWidth() - 340, getHeight() - 70, 300, 46, juce::Justification::centredRight);
+            g.drawText (owner.spinPaused ? "Space to resume     /     Esc to exit" : "Drag to rotate     /     Space to pause     /     Esc to exit",
+                        getWidth() - 490, getHeight() - 70, 452, 46, juce::Justification::centredRight);
         }
     }
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        if (key == juce::KeyPress::spaceKey) { owner.spinPaused = ! owner.spinPaused; reveal(); return true; }
         if (key == juce::KeyPress::escapeKey) { close(); return true; }
         if (key == juce::KeyPress::leftKey) { step (-1); return true; }
         if (key == juce::KeyPress::rightKey) { step (1); return true; }
@@ -180,7 +182,7 @@ public:
         owner.beginSpin();
     }
     void mouseDrag (const juce::MouseEvent& e) override { owner.dragSpin (e, diameter); repaint(); }
-    void mouseUp (const juce::MouseEvent&) override { owner.turning = false; }
+    void mouseUp (const juce::MouseEvent&) override { owner.endSpin(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override { if (! overControl (e.getPosition())) close(); }
 
 private:
@@ -219,6 +221,7 @@ void CosmosView::openScreen()
 {
     turning = false;
     if (screen && screen->isVisible()) return;
+    spinPaused = reducedMotion;
     screen = std::make_unique<PlanetScreen> (*this);
     screen->open();
 }
@@ -226,7 +229,10 @@ void CosmosView::openScreen()
 void CosmosView::beginSpin()
 {
     turning = true;
-    dragStart = turns;
+    velocity = 0;
+    reveal = 1.0f;
+    lastDragTime = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    previousDrag = dragStart = turns;
 }
 
 void CosmosView::dragSpin (const juce::MouseEvent& e, float diameter)
@@ -237,9 +243,32 @@ void CosmosView::dragSpin (const juce::MouseEvent& e, float diameter)
     const float dx = (float) e.getDistanceFromDragStartX(), dy = (float) e.getDistanceFromDragStartY();
     const float distance = dx * std::cos (angle) - dy * std::sin (angle);
     turns = dragStart + (double) distance / (double) juce::jmax (1.0f, diameter * 1.8f);
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const double dt = now - lastDragTime;
+    if (dt >= 0.005)
+    {
+        velocity = juce::jlimit (-0.8, 0.8, (turns - previousDrag) / dt);
+        previousDrag = turns;
+        lastDragTime = now;
+    }
 }
 
-void CosmosView::mouseUp (const juce::MouseEvent&) { turning = false; }
+void CosmosView::endSpin()
+{
+    if (reducedMotion || spinPaused || juce::Time::getMillisecondCounterHiRes() * 0.001 - lastDragTime > 0.08)
+        velocity = 0;
+    turning = false;
+}
+
+void CosmosView::setReducedMotion (bool reduce)
+{
+    spinPaused = reducedMotion = reduce;
+    reveal = 1.0f;
+    velocity = 0;
+    repaint();
+}
+
+void CosmosView::mouseUp (const juce::MouseEvent&) { endSpin(); }
 void CosmosView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (sky.contains (e.getPosition())) openScreen();
@@ -247,6 +276,14 @@ void CosmosView::mouseDoubleClick (const juce::MouseEvent& e)
 
 CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
 {
+    setButtonStyle (expand, ButtonStyle::overlay);
+    setButtonStyle (orbitData, ButtonStyle::overlay);
+    for (auto* b : { &prevBtn, &nextBtn, &scrollLeft, &scrollRight, &expand, &orbitData })
+        b->setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    prevBtn.setTitle ("Previous world");
+    nextBtn.setTitle ("Next world");
+    scrollLeft.setTitle ("Earlier worlds");
+    scrollRight.setTitle ("Later worlds");
     addAndMakeVisible (expand);
     expand.onClick = [this] { openScreen(); };
     expand.setTooltip ("Double-click the sky for full screen. Escape returns to Cosmos.");
@@ -277,7 +314,13 @@ CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
 void CosmosView::planetChanged()
 {
     const int pi = proc.planetIndex.load();
-    if (lastPlanet != pi) { turns = 0; turning = false; lastPlanet = pi; }
+    if (lastPlanet != pi)
+    {
+        reveal = lastPlanet < 0 || reducedMotion || screen != nullptr ? 1.0f : 0.0f;
+        turns = velocity = 0;
+        turning = false;
+        lastPlanet = pi;
+    }
     hoverPreset = -1;
     firstRow = 0;
     worldPresets.clear();
@@ -290,7 +333,6 @@ void CosmosView::planetChanged()
     // keep the chosen world visible in the strip
     if (! thumbRects.empty() && stripR.getWidth() > 0)
     {
-
         const int x = pi * cell - stripOffset;
         if (x < 0 || x + cell > stripR.getWidth())
             stripOffset = juce::jlimit (0, juce::jmax (0, kNumPlanets * cell - stripR.getWidth()), (pi - 4) * cell);
@@ -325,10 +367,10 @@ void CosmosView::resized()
     centre = { (float) sky.getCentreX(), (float) sky.getCentreY() + 6.0f };
     big.setup (proc.planetIndex.load(), juce::roundToInt (radius * 2.0f));
 
-    orbitData.setBounds (30, sky.getBottom() - 49, 94, 30);
-    expand.setBounds (sky.getRight() - 134, 30, 105, 31);
-    prevBtn.setBounds (30, 30, 30, 28);
-    nextBtn.setBounds (65, 30, 30, 28);
+    orbitData.setBounds (24, sky.getBottom() - 56, 100, 36);
+    expand.setBounds (sky.getRight() - 132, 20, 108, 36);
+    prevBtn.setBounds (infoR.getRight() - 112, 21, 42, 42);
+    nextBtn.setBounds (infoR.getRight() - 70, 21, 42, 42);
     auto inner = infoR.reduced (30, 24);
     themeBox.setBounds (inner.removeFromBottom (30).removeFromRight (220));
     presetListR = inner.withTrimmedTop (103).withHeight (visibleRows * rowH);
@@ -381,13 +423,7 @@ void CosmosView::buildStars()
                                   juce::Colours::black.withAlpha (0.55f), 0.0f, 0.0f, true);
         g.setGradientFill (vig);
         g.fillRect (0, 0, w, h);
-        g.setColour (wellText().withAlpha (0.27f));
-        for (int x : { 12, w - 13 })
-            for (int y : { 12, h - 13 })
-            {
-                g.fillRect (x == 12 ? x : x - 12, y, 13, 1);
-                g.fillRect (x, y == 12 ? y : y - 12, 1, 13);
-            }
+        g.setColour (wellText().withAlpha (0.23f));
         for (int j = -13; j <= 13; ++j)
         {
             const int len = j % 5 == 0 ? 8 : 3;
@@ -486,7 +522,13 @@ void CosmosView::paint (juce::Graphics& g)
         g.strokePath (halo, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    big.draw (g, centre, time, juce::jlimit (0.0f, 1.0f, energy * 2.0f + flash), turns);
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        const float remaining = 1.0f - reveal;
+        const float scale = 1.0f - 0.075f * remaining * remaining * remaining;
+        if (scale < 1) g.addTransform (juce::AffineTransform::scale (scale, scale, centre.x, centre.y));
+        big.draw (g, centre, time, juce::jlimit (0.0f, 1.0f, energy * 2.0f + flash), turns);
+    }
 
     // eclipse shadows of moons in front of the disc
     {
@@ -522,27 +564,15 @@ void CosmosView::paint (juce::Graphics& g)
 
     const int pi = proc.planetIndex.load();
     const auto& info = planetInfo (pi);
-    const auto number = [] (int i) { return juce::String (i).paddedLeft ('0', 2); };
-    {
-        // Keep the caption readable as inclined orbits cross it.
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xe005080c), 48, 106, juce::Colour (0x0005080c), 263, 106, true));
-        g.fillRect (0, 0, 270, 330);
-        g.setFont (Fonts::mono (14));
-        g.setColour (wellDim());
-        g.drawText ("World " + number (pi + 1) + " / " + number (kNumPlanets), 110, 30, 170, 28, juce::Justification::centredLeft);
-        g.setColour (wellText());
-        g.setFont (Fonts::title (56).withExtraKerningFactor (-0.035f));
-        g.drawFittedText (info.name, 28, 67, 252, 56, juce::Justification::centredLeft, 1, 0.65f);
-        g.setColour (t.accent2);
-        g.setFont (Fonts::ui (16));
-        g.drawFittedText (juce::String (info.kind) + "   /   " + info.system, 31, 126, 242, 22, juce::Justification::centredLeft, 1);
-
-        g.setFont (Fonts::regular (15));
-        g.setColour (wellDim());
-        g.drawFittedText (info.fact, 31, 155, 202, 48, juce::Justification::topLeft, 3);
-    }
     if (orbitData.getToggleState())
     {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xed05080c), 40, 58, juce::Colour (0x0005080c), 310, 58, true));
+        g.fillRect (0, 0, 355, 335);
+        g.setColour (wellText());
+        g.setFont (Fonts::ui (17, true));
+        g.drawFittedText (juce::String (info.kind) + ", " + info.system, 32, 31, 278, 24, juce::Justification::centredLeft, 1);
+        g.setFont (Fonts::regular (16));
+        g.drawFittedText (info.fact, 32, 61, 232, 64, juce::Justification::topLeft, 3);
         auto bar = sky.reduced (30, 24).withTrimmedLeft (121).removeFromBottom (20);
         const int lock = (int) proc.apvts.getRawParameterValue ("orb_lock")->load();
         const float grav = proc.apvts.getRawParameterValue ("orb_gravity")->load();
@@ -580,15 +610,13 @@ void CosmosView::paint (juce::Graphics& g)
 
     {
         auto inner = infoR.reduced (30, 24);
-        auto header = inner.removeFromTop (33);
+        auto header = inner.removeFromTop (40).withTrimmedRight (88);
         g.setColour (t.text);
-        g.setFont (Fonts::title (29).withExtraKerningFactor (-0.02f));
-        g.drawText ("World presets", header, juce::Justification::centredLeft);
+        g.setFont (Fonts::title (37).withExtraKerningFactor (-0.012f));
+        g.drawFittedText (info.name, header, juce::Justification::centredLeft, 1);
         g.setColour (t.dim);
-        g.setFont (Fonts::mono (14));
-        g.drawText (juce::String ((int) worldPresets.size()) + " sounds", header, juce::Justification::centredRight);
-        g.setFont (Fonts::regular (18));
-        g.drawFittedText (info.sound, inner.removeFromTop (57), juce::Justification::centredLeft, 2);
+        g.setFont (Fonts::regular (17.5f));
+        g.drawFittedText (info.sound, inner.removeFromTop (50), juce::Justification::centredLeft, 2);
         drawWell (g, presetListR.expanded (4, 4).toFloat(), 6.0f);
         presetRows.clear();
         auto list = presetListR;
@@ -608,11 +636,9 @@ void CosmosView::paint (juce::Graphics& g)
             if (cur)
             {
                 g.setColour (t.accent);
-                g.fillRect (row.getX(), row.getY() + 3, 3, row.getHeight() - 6);
+                g.fillEllipse ((float) row.getX() + 11, (float) row.getCentreY() - 3, 6, 6);
             }
-            g.setColour (cur ? wellText() : wellDim());
-            g.setFont (Fonts::mono (13));
-            g.drawText (number (k + 1), row.removeFromLeft (40), juce::Justification::centred);
+            row.removeFromLeft (27);
             g.setColour (wellDim());
             g.setFont (Fonts::ui (14));
             g.drawText (pr.category, row.removeFromRight (92).withTrimmedRight (13), juce::Justification::centredRight);
@@ -646,13 +672,14 @@ void CosmosView::paint (juce::Graphics& g)
         {
             auto r = thumbRects[(size_t) i];
             if (r.getRight() < stripR.getX() || r.getX() > stripR.getRight()) continue;
+            const auto& img = thumbCache()[(size_t) i];
+            const auto growth = juce::roundToInt (hoverLevel[(size_t) i] * 4);
+            auto box = r.reduced (9).withTrimmedBottom (17).expanded (growth);
             if (i == pi)
             {
-                g.setColour (t.accent);
-                g.fillRoundedRectangle (juce::Rectangle<float> (44.0f, 2.0f).withCentre ({ (float) r.getCentreX(), (float) r.getBottom() - 3.0f }), 1.0f);
+                g.setColour (t.accent.withAlpha (0.86f));
+                g.drawEllipse (box.toFloat().withSizeKeepingCentre (50.0f + growth * 1.5f, 50.0f + growth * 1.5f), 1.4f);
             }
-            const auto& img = thumbCache()[(size_t) i];
-            auto box = r.reduced (9).withTrimmedBottom (17);
             g.setOpacity (1.0f);
             if (img.isValid())
                 g.drawImageWithin (img, box.getX(), box.getY(), box.getWidth(), box.getHeight(), juce::RectanglePlacement::centred);
@@ -673,8 +700,31 @@ void CosmosView::refresh (double now)
 {
     const double dt = lastNow > 0.0 ? juce::jlimit (0.0, 0.1, now - lastNow) : 0.0;
     lastNow = now;
-    if (screen && ! screen->isVisible()) { screen.reset(); lastEclipses = proc.engine.display.eclipses.load(); }
-    if (! turning) time += dt * (screen ? 2.0 : 1.0);
+    if (screen && ! screen->isVisible())
+    {
+        screen.reset();
+        spinPaused = reducedMotion;
+        lastEclipses = proc.engine.display.eclipses.load();
+    }
+    if (! turning && ! spinPaused)
+    {
+        time += dt * (screen ? 2.0 : 1.0);
+        if (std::abs (velocity) > 0.0001)
+        {
+            turns += velocity * dt;
+            velocity *= std::exp (-5.5 * dt);
+        }
+    }
+    reveal = juce::jmin (1.0f, reveal + (float) dt / 0.24f);
+    for (int i = 0; i < kNumPlanets; ++i)
+    {
+        auto& h = hoverLevel[(size_t) i];
+        const float target = i == hoveredWorld && ! reducedMotion ? 1.0f : 0.0f;
+        if (h == target) continue;
+        h += (target - h) * (1.0f - std::exp (-19.0f * (float) dt));
+        if (std::abs (target - h) < 0.01f) h = target;
+        if ((size_t) i < thumbRects.size()) repaint (thumbRects[(size_t) i].getIntersection (stripR));
+    }
     if (screen)
     {
         energy = juce::jlimit (0.0f, 1.0f, proc.engine.display.energy.load() * 3.0f);
@@ -685,7 +735,7 @@ void CosmosView::refresh (double now)
     const auto& d = proc.engine.display;
     energy = energy * 0.85f + 0.15f * juce::jlimit (0.0f, 1.0f, d.energy.load() * 3.0f);
     const int ecl = d.eclipses.load();
-    if (ecl != lastEclipses) { lastEclipses = ecl; flash = 1.0f; }
+    if (ecl != lastEclipses) { lastEclipses = ecl; flash = reducedMotion ? 0.0f : 1.0f; }
     flash *= 0.9f;
     for (int i = 0; i < kNumOrbits; ++i)
     {
@@ -743,6 +793,10 @@ void CosmosView::mouseDrag (const juce::MouseEvent& e)
 
 void CosmosView::mouseMove (const juce::MouseEvent& e)
 {
+    hoveredWorld = -1;
+    if (stripR.contains (e.getPosition()))
+        for (size_t i = 0; i < thumbRects.size(); ++i)
+            if (thumbRects[i].contains (e.getPosition())) hoveredWorld = (int) i;
     int h = -1;
     for (size_t k = 0; k < presetRows.size(); ++k)
         if (presetRows[k].contains (e.getPosition())) h = (int) k;
@@ -754,7 +808,7 @@ void CosmosView::mouseMove (const juce::MouseEvent& e)
 
 void CosmosView::mouseExit (const juce::MouseEvent&)
 {
-    hoverPreset = -1;
+    hoveredWorld = hoverPreset = -1;
     repaint (infoR);
 }
 

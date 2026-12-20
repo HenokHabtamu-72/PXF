@@ -6,11 +6,13 @@ KnobLook KnobLook::fromTheme (const Theme& t)
 {
     KnobLook k;
     k.cap = t.cap;
-    k.capTop = t.capTop;
+    // Match the anodised face to the panel without tinting the engraved marker.
+    k.capTop = t.light ? t.cap.brighter (0.11f)
+                       : juce::Colour (0xff23262c).interpolatedWith (t.capTop, 0.10f);
     k.panel = t.panel;
     k.metal = t.capMetal;
-    k.insert = t.capTop != t.cap && ! t.capMetal;
-    k.knurl = t.knurl;
+    k.insert = ! t.capMetal;
+    k.knurl = false;
     k.light = t.light;
     return k;
 }
@@ -97,7 +99,7 @@ juce::Image renderBody (int d, const KnobLook& look)
     const float depth = look.knurl ? 0.020f : 0.0f;
     const float bevel = look.knurl ? 0.17f : 0.11f;
     const float ins = KnobRenderer::insertRadius (look);
-    const float groove = 0.04f;
+    const float groove = 0.025f;
     const RGB cap = rgbOf (look.cap), top = rgbOf (look.capTop);
     const float capLum = look.cap.getPerceivedBrightness();
     const float shine = capLum > 0.6f ? 0.45f : 1.0f;
@@ -164,16 +166,14 @@ juce::Image renderBody (int d, const KnobLook& look)
                     }
                     else if (ins > 0.0f && r <= ins)
                     {
-                        // spun-metal insert with a crisp chamfer
-                        V3 n { 0, 0, 1 };
-                        if (r > ins - 0.035f)
-                        {
-                            const float t = (r - (ins - 0.035f)) / 0.035f;
-                            n = (radial * std::sin (t * 0.9f) + V3 { 0, 0, std::cos (t * 0.9f) }).norm();
-                            col = chrome (top, n);
-                        }
-                        else
-                            col = spun (top, n, th, r * R);
+                        // Concave satin face, with a polished cut at the shoulder.
+                        const float q = r / ins;
+                        const float side = -0.42f * x - 0.91f * y;
+                        const float face = 0.90f + 0.34f * side - 0.11f * q * q;
+                        const float bevelLight = smoothstep (0.926f, 0.985f, q);
+                        const float sheen = (0.09f + 0.12f * side) * bevelLight
+                                          + 0.024f * smoothstep (0.46f, 0.86f, q);
+                        col = { top.r * face + sheen, top.g * face + sheen, top.b * face + sheen };
                     }
                     else
                     {
@@ -239,13 +239,18 @@ juce::Point<float> KnobRenderer::draw (juce::Graphics& g, juce::Rectangle<float>
 
     if (ins > 0.0f)
     {
-        // engraved line across the metal insert
-        const auto a = c + dir * (R * 0.10f), b = c + dir * (R * (ins - 0.07f));
-        const float w = juce::jmax (1.25f, R * 0.075f);
-        g.setColour (look.cap.withAlpha (0.92f * opacity));
-        g.drawLine ({ a, b }, w);
-        g.setColour (juce::Colours::white.withAlpha (0.20f * opacity));
-        g.drawLine ({ a.translated (0.0f, w * 0.6f), b.translated (0.0f, w * 0.6f) }, juce::jmax (0.6f, w * 0.35f));
+        const float w = juce::jlimit (1.65f, 3.2f, R * 0.122f);
+        juce::Path inlay;
+        inlay.startNewSubPath (c + dir * (R * 0.46f));
+        inlay.lineTo (c + dir * (R * 0.87f));
+        const auto stroke = [] (float width)
+        {
+            return juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+        };
+        g.setColour (juce::Colours::black.withAlpha (opacity * 0.54f));
+        g.strokePath (inlay, stroke (w + 1.25f));
+        g.setColour (pointerColour.withMultipliedAlpha (opacity));
+        g.strokePath (inlay, stroke (w));
     }
     else
     {

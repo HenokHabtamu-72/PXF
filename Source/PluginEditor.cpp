@@ -17,6 +17,31 @@ constexpr int kContentH = H - kHeaderH - kMacroH - kStripH - kKeysH;
 constexpr int kNumTabs = 7;
 const char* const kTabNames[kNumTabs] = { "Osc", "Filter", "Mod", "Matrix", "FX", "Global", "Lab" };
 
+// Two continuous tracks form the stem and counter of the Planets monogram.
+void drawMonogram (juce::Graphics& g, float progress)
+{
+    const auto& t = theme();
+    juce::Graphics::ScopedSaveState state (g);
+    g.addTransform (juce::AffineTransform (1.0f, -0.19f, 24.0f, 0.0f, 1.0f, 13.0f));
+    juce::Path track;
+    track.startNewSubPath (1, 31);
+    track.lineTo (1, 12);
+    track.cubicTo (1, -3, 26, -3, 26, 12);
+    track.cubicTo (26, 19, 21, 23, 14, 23);
+    track.lineTo (11, 23);
+    track.startNewSubPath (7, 31);
+    track.lineTo (7, 12);
+    track.cubicTo (7, 4.3f, 20, 4.3f, 20, 12);
+    track.cubicTo (20, 15.5f, 17.5f, 17, 14, 17);
+    track.lineTo (11, 17);
+    g.setColour (t.text);
+    g.strokePath (track, juce::PathStrokeType (3.35f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+    const float phase = juce::MathConstants<float>::twoPi * progress;
+    const float radius = 11.0f * (1.0f - progress);
+    g.setColour (t.accent);
+    g.fillEllipse (11.1f + radius * std::cos (phase), 9.5f + radius * std::sin (phase), 4.8f, 4.8f);
+}
+
 // --------------------------------------------------------------------------------------------
 /** A keybed: ivory and ebony keys with a visible front lip; held keys take the accent. */
 class Keys : public juce::MidiKeyboardComponent
@@ -154,7 +179,7 @@ public:
         }
         synthBtn.setTooltip ("Sound design");
         cosmosBtn.setTooltip ("The worlds, their moons and their sounds");
-        synthBtn.onClick = [this] { setCosmos (false); };
+        synthBtn.onClick = [this] { if (! cosmosMode) setTab (0); setCosmos (false); };
         cosmosBtn.onClick = [this] { setCosmos (true); };
         for (int i = 0; i < kNumTabs; ++i)
         {
@@ -165,6 +190,8 @@ public:
         }
         addAndMakeVisible (prevBtn);
         addAndMakeVisible (nextBtn);
+        prevBtn.setTitle ("Previous preset");
+        nextBtn.setTitle ("Next preset");
         prevBtn.setTooltip ("Previous preset");
         nextBtn.setTooltip ("Next preset");
         prevBtn.onClick = [this] { step (-1); };
@@ -267,9 +294,10 @@ public:
         if (! cosmosMode) drawGroove (g, 0.0f, w, (float) (kContentY + kContentH));
         drawGroove (g, 0.0f, w, (float) keyY - 1.0f);
 
+        drawMonogram (g, 1.0f - (1.0f - arrival) * (1.0f - arrival));
         g.setColour (t.text);
-        g.setFont (Fonts::title (33.0f).withExtraKerningFactor (-0.045f));
-        g.drawText ("Planets", 23, 5, 133, 46, juce::Justification::centredLeft);
+        g.setFont (Fonts::title (28.0f).withExtraKerningFactor (-0.03f));
+        g.drawText ("Planets", 57, 5, 95, 46, juce::Justification::centredLeft);
         if (cosmosMode) return;
         g.setColour (t.outline);
         g.fillRect (306, 16, 1, 24);
@@ -367,6 +395,12 @@ public:
     void tick()
     {
         const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        if (arrival < 1.0f)
+        {
+            if (opened == 0) opened = now;
+            arrival = reducedMotion ? 1.0f : juce::jmin (1.0f, (float) ((now - opened) / 0.58));
+            repaint (5, 0, 62, 56);
+        }
         const int planet = proc.planetIndex.load();
         const int themeIdx = proc.themeIndex.load();
         const int resolved = resolveTheme (themeIdx, planet);
@@ -415,6 +449,7 @@ public:
     /** 0..6 synth tabs, 7 cosmos, 8 preset browser. */
     void showView (int v)
     {
+        arrival = 1.0f;
         openBrowser (false);
         if (v < kNumTabs) { setCosmos (false); setTab (v); }
        #if defined (PLANETS_OFFLINE_TOOL)
@@ -448,7 +483,7 @@ private:
         if (browser->isVisible()) openBrowser (false);
         cosmosMode = c;
         proc.cosmosView = c;
-        synthBtn.setToggleState (! c, juce::dontSendNotification);
+        synthBtn.setToggleState (false, juce::dontSendNotification);
         cosmosBtn.setToggleState (c, juce::dontSendNotification);
         cosmos->setVisible (c);
         setTab (tab);
@@ -510,6 +545,7 @@ private:
         m.addItem (1, "Init sound");
         m.addItem (2, "Browse presets");
         m.addItem (3, "Open user preset folder");
+        m.addItem (4, "Reduce motion", true, reducedMotion);
         m.addSeparator();
         juce::PopupMenu th;
         for (int i = 0; i < numThemes(); ++i)
@@ -529,6 +565,11 @@ private:
             if (r == 1) { v.proc.initSound(); v.presetBtn.repaint(); }
             else if (r == 2) v.openBrowser (true);
             else if (r == 3) { PresetLibrary::userFolder().createDirectory(); PresetLibrary::userFolder().startAsProcess(); }
+            else if (r == 4)
+            {
+                v.reducedMotion = ! v.reducedMotion;
+                v.cosmos->setReducedMotion (v.reducedMotion);
+            }
             else if (r >= 100 && r < 200) v.proc.themeIndex.store (r - 100);
             else if (r >= 200 && r < 200 + (int) std::size (scales)) { if (v.onScale) v.onScale (scales[r - 200]); }
         });
@@ -555,7 +596,9 @@ private:
     Keys keys;
     OutMeter meter;
     int tab = 0, shownTheme = -1, seenPresetVersion = -1, seenPlanet = -1, seenThemeIndex = -1;
-    bool cosmosMode = false;
+    bool cosmosMode = false, reducedMotion = false;
+    double opened = 0;
+    float arrival = 0.0f;
 };
 } // namespace planets
 

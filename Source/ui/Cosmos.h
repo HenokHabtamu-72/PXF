@@ -35,6 +35,7 @@ public:
     void refresh (double nowSeconds);
     void planetChanged();
     void themeChanged();
+    void setReducedMotion (bool reduce);
 
     std::function<void (int)> onPlanetChosen;
     std::function<void (int)> onLoadFactoryPreset;
@@ -48,7 +49,13 @@ private:
     void beginSpin();
     void dragSpin (const juce::MouseEvent&, float diameter);
     bool turning = false;
-    double turns = 0, dragStart = 0;
+    double turns = 0, dragStart = 0, previousDrag = 0, lastDragTime = 0;
+    double velocity = 0;
+    float reveal = 1.0f;
+    bool reducedMotion = false, spinPaused = false;
+    int hoveredWorld = -1;
+    std::array<float, kNumPlanets> hoverLevel {};
+    void endSpin();
     int lastPlanet = -1;
     void buildStars();
     void scrollStrip (int delta);
