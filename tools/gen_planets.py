@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the planet surface maps used by Planets (equirectangular, seamless).
 
-For every world: <id>_albedo.jpg (1024x512, except Earth), <id>_height.png (512x256, grey),
+For every world: <id>_albedo.jpg (1024x512, except Earth and Luna), <id>_height.png (512x256, grey),
 plus <id>_clouds.jpg / <id>_emission.jpg where the world has them.
 Usage: python3 tools/gen_planets.py [outdir] [only_id ...]
 """
@@ -290,12 +290,11 @@ def downsample(a, f=2):
 # ------------------------------------------------------------------------------------------
 def save(outdir, pid, albedo, height, clouds=None, emission=None):
     albedo = np.clip(albedo, 0, 1)
-    if pid == 'earth':
-        # The original procedural height field still drives the Earth wavetable.
-        # Preserve the geographic surface from NASA's Blue Marble collection.
+    if pid in ('earth', 'luna'):
+        # Keep NASA's Blue Marble and LROC surfaces. Only the height fields feed the synth.
         import shutil
-        src = os.path.join(os.path.dirname(__file__), '..', 'Resources', 'planets', 'earth_albedo.jpg')
-        dst = os.path.join(outdir, 'earth_albedo.jpg')
+        src = os.path.join(os.path.dirname(__file__), '..', 'Resources', 'planets', pid + '_albedo.jpg')
+        dst = os.path.join(outdir, pid + '_albedo.jpg')
         if os.path.realpath(src) != os.path.realpath(dst):
             shutil.copyfile(src, dst)
     else:

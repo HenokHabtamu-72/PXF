@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Widgets.h"
+#include "MoonView.h"
 #include "../planets/PlanetRenderer.h"
 #include "../presets/Presets.h"
 
@@ -8,7 +9,7 @@ class PlanetsProcessor;
 
 namespace planets
 {
-/** The COSMOS system: the selected world, its moons (the Orbit modulators) and the world's presets. */
+/** The COSMOS system: the selected world, its natural satellites and the world's presets. */
 /** Frees the world strip thumbnails (the last editor closing). */
 void releaseCosmosCaches();
 
@@ -64,7 +65,10 @@ private:
     bool draggingScroll = false;
     juce::TextButton orbitData { "Orbit data" };
     juce::TextButton scrollLeft { "<" }, scrollRight { ">" };
-    void paintOrbits (juce::Graphics&, bool front);
+    juce::TextButton scaleBtn { "Linear distances" };
+    MoonView moons;
+    juce::Point<float> moonCursor { -100, -100 };
+    double moonTime = 0;
 
     PlanetsProcessor& proc;
     PlanetRenderer big;
@@ -80,9 +84,7 @@ private:
     juce::ComboBox themeBox;
     double time = 0.0, lastNow = 0.0;
     float energy = 0.0f, flash = 0.0f;
-    int lastEclipses = 0, stripOffset = 0, hoverPreset = -1, frame = 0;
-    std::array<std::vector<juce::Point<float>>, 4> trails;
-    std::array<float, 4> mx {}, my {}, mz {};
+    int lastEclipses = 0, stripOffset = 0, hoverPreset = -1;
 };
 
 } // namespace planets
