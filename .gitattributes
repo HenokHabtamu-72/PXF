@@ -18,6 +18,8 @@
 *.aif    binary
 *.flac   binary
 *.mp3    binary
+*.mp4    binary
+*.ttf    binary
 *.ogg    binary
 *.png    binary
 *.jpg    binary

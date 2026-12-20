@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 project(Planets
     VERSION   1.0.0
     LANGUAGES C CXX
-    DESCRIPTION "Planets - orbital wavetable / FM / additive / granular synthesizer")
+    DESCRIPTION "Planets - four-oscillator synthesizer with eight engines and orbital modulation")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,9 +80,10 @@ set(PLANETS_COMMON_DEFS
 # ---------------------------------------------------------------------------
 set(PLANETS_FORMATS VST3 Standalone CACHE STRING "Plugin formats to build")
 
+# The bundle ID and four-character plug-in codes identify existing sessions.
 juce_add_plugin(Planets
-    COMPANY_NAME                "PXF Audio"
-    COMPANY_WEBSITE             "https://github.com/HenokHabtamu-72/PXF"
+    COMPANY_NAME                "HenokHabtamu-72"
+    COMPANY_WEBSITE             "https://github.com/HenokHabtamu-72/Planets"
     BUNDLE_ID                   "com.pxfaudio.planets"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE

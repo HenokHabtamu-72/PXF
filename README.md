@@ -2,7 +2,7 @@
 
 **A VST3 synthesizer with 33 worlds to play.** Choose a world for its sound and use its orbits to shape the rhythm.
 
-[Install for Windows x64](#install-in-fl-studio)  ·  [Watch and listen · 13 seconds](https://raw.githubusercontent.com/HenokHabtamu-72/PXF/main/docs/Planets.mp4)  ·  [Explore the worlds](#cosmos)
+[Install for Windows x64](#install-in-fl-studio)  ·  [Watch and listen · 13 seconds](https://raw.githubusercontent.com/HenokHabtamu-72/Planets/main/docs/Planets.mp4)  ·  [Explore the worlds](#cosmos)
 
 ![Earth and the Moon in Planets with the Obsidian finish](docs/images/cosmos.png)
 
@@ -76,7 +76,7 @@ Choose **Finish → Obsidian** for a near-black console, let the colours follow 
 
 ## Install in FL Studio
 
-1. [Download the repository](https://github.com/HenokHabtamu-72/PXF/archive/refs/heads/main.zip) and extract it.
+1. [Download the repository](https://github.com/HenokHabtamu-72/Planets/archive/refs/heads/main.zip) and extract it.
 2. Copy the complete [Builds/Windows/Planets.vst3](Builds/Windows/Planets.vst3) folder into `C:\Program Files\Common Files\VST3`.
 3. In FL Studio, choose **Options → Manage plugins → Find installed plugins**. Load **Planets** as a generator.
 
