@@ -1,53 +1,83 @@
 # Planets
 
-![Saturn Rings Pad in the Cosmos view](docs/images/cosmos.png)
+**A VST3 synthesizer with 33 worlds to play.** Choose a world for its sound and use its orbits to shape the rhythm.
 
-**Play a world. Set its moons in motion.**
+[Install for Windows x64](#install-in-fl-studio)  ·  [Watch and listen · 13 seconds](https://raw.githubusercontent.com/HenokHabtamu-72/PXF/main/docs/Planets.mp4)  ·  [Explore the worlds](#cosmos)
 
-Each of the 33 worlds is a sound. Its moons are modulators, each with its own ellipse, tilt and period. Gravity couples their paths. Orbital resonance locks them together, like the 1:2:4 periods of Io, Europa and Ganymede.
+![Earth and the Moon in Planets with the Obsidian finish](docs/images/cosmos.png)
 
-When a moon crosses its world, an eclipse fires a trigger. Route it to a filter, a grain cloud or a ringing string. The resonant body remembers the last chord as you play the next.
+## Start with Saturn
 
-![Four oscillators and the modulation strip](docs/images/osc.png)
+Open **Cosmos**, select **Saturn** and play **Saturn Rings Pad**. Hold a low chord and turn **Ring Speed**. Bring up **Brightness** as you change chords. In **Synth → Global**, switch on **Body** and raise **Memory** to hear the previous chord ring through the next.
 
-| Section | Sound controls |
+Open **Synth → Mod** to see how the patch moves. Four orbit modulators each have a period, tilt and eccentricity. Gravity couples them. The Laplace setting locks the first three periods to the 1:2:4 pattern of Io, Europa and Ganymede. When a modulator crosses the disc, its eclipse can trigger a filter sweep, a grain cloud or a ringing string.
+
+![Saturn Rings Pad with the Strings wavetable open](docs/images/osc.png)
+
+| In Synth | What you can play with |
 | --- | --- |
-| Four oscillators | Wavetable, analog, FM, additive, granular, modal, Chaos and Spectral on every oscillator, plus sub and noise |
-| Resonance | 12 materials, 8 exciters, coupled bodies and shared note memory |
+| Four oscillators | Wavetable, analog, FM, additive, granular, modal, Chaos and Spectral on each oscillator, plus sub and noise |
+| Resonance | 12 materials, eight exciters, coupled bodies and shared note memory |
 | Tone | Three filters in series or parallel, audio-rate filter FM and 18 reorderable effects |
-| Motion | Four orbits, gravity, eight LFOs, four envelopes, two motion recorders, a modulation matrix and an arpeggiator |
+| Motion | Eight LFOs, four envelopes, four orbits, two motion recorders, a modulation matrix and an arpeggiator |
+
+Drag across the wavetable to scan its frames. Open **Mod sources** and drag a source onto a knob. Drop a WAV table with 2,048 samples per frame or a recording onto Wavetable or Spectral to fill one of eight shared slots. Keep the file in place for recall.
 
 | Chaos | Spectral |
 | --- | --- |
-| ![Lorenz phase portrait](docs/images/chaos.png) | ![Partials moving between strings and choir](docs/images/spectral.png) |
-| Take six systems from a steady pitch into chaos. Couple a detuned twin or drive it with another oscillator. | Morph up to 64 partials between two timbres. Stretch, shuffle or freeze them while the formants hold their pitch. |
+| ![Lorenz phase portrait](docs/images/chaos.png) | ![Strings morphing into choir](docs/images/spectral.png) |
+| Move from a steady pitch to chaos across six systems. Couple a detuned twin or drive it with another oscillator. | Morph up to 64 partials between two timbres. Stretch, shuffle or freeze them while holding the formants in place. |
 
-Drop audio onto the Wavetable or Spectral display. Eight shared slots take 2048-sample WAV tables or turn a recording into cycles. Keep the source files in place for recall.
+## Find a sound
 
-### Lab
+Hover to audition **245 factory presets**. Filter by world, star favourites and save your own.
 
-**Evolve** a family of variations, **morph** between two presets or **match** a single recorded note to four editable sounds. Hover to compare, click to play, then save your favourite.
+| Arps | Basses | Synths | Keys | Plucks | Leads | FX | Textures |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 | 34 | 32 | 31 | 30 | 31 | 27 | 30 |
 
-![Ranked variations in the Lab](docs/images/lab.png)
+| Browse | Lab |
+| --- | --- |
+| ![Preset browser and world preview](docs/images/browser.png) | ![Ranked variations in the Lab](docs/images/lab.png) |
+| Pick a category or type part of a name. Hover to hear a patch, then click to load it. | Evolve variations, morph between presets or match a recorded note to four editable sounds. |
 
-### Find a sound
+## Cosmos
 
-Hover to hear any of **245 factory presets**. Filter by world, star favourites or save your own.
+![All 33 worlds, from Mercury to Poltergeist](docs/images/worlds.png)
 
-Arps · Basses · Synths · Keys · Plucks · Leads · FX · Textures
+Drag a planet to turn it. Hover over a moon to see its name, orbital semi-major axis and period. **Orbit data → Linear distances** puts every orbit in the system on the same distance scale.
 
-![Preset browser with a planet preview](docs/images/browser.png)
+| Earth and the Moon | Saturn and its satellites |
+| --- | --- |
+| ![Earth and the Moon in full screen](docs/images/earth.png) | ![Titan and smaller moons around Saturn](docs/images/saturn.png) |
 
-### 33 worlds · 25 finishes
+Double-click the sky for full screen. Use **←** and **→** to change worlds, **Space** to pause and **Esc** to return. **Menu → Reduce motion** pauses automatic rotation and disables transitions.
 
-![The Planets atlas](docs/images/worlds.png)
+<details>
+<summary>Moon counts, orbital scale and imagery</summary>
 
-![A selection of console finishes](docs/images/finishes.png)
+The December 2026 catalogue includes 462 moons across eight systems. Worlds with no known or confirmed satellites have none on screen.
 
-### Install in FL Studio on Windows x64
+| Earth | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Eris |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 115 | 293 | 29 | 16 | 5 | 1 |
+
+The view uses accelerated Keplerian motion. The overview compresses distances and enlarges small moons. Linear distances keeps tiny bodies visible as markers. Positions illustrate the orbits and do not predict the live sky. The four audio modulators run independently so switching worlds leaves their timing intact.
+
+Satellite [discoveries](https://ssd.jpl.nasa.gov/sats/discovery.html), [mean elements](https://ssd.jpl.nasa.gov/sats/elem/) and [radii](https://ssd.jpl.nasa.gov/sats/phys_par/) come from JPL. The model uses a circular estimate for [S/2009 S 1](https://tamkin3.eps.harvard.edu/iauc/09000/09091.html) and the [Holler et al. orbit for Dysnomia](https://ntrs.nasa.gov/citations/20210012932).
+
+Earth uses [Blue Marble, July 2004](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/) by Reto Stöckli, NASA Earth Observatory, with simulated clouds. The Moon uses the [LROC color mosaic](https://svs.gsfc.nasa.gov/4720/) from NASA Goddard, Arizona State University and the Lunar Reconnaissance Orbiter team. Other surfaces are artistic interpretations.
+
+</details>
+
+Choose **Finish → Obsidian** for a near-black console, let the colours follow the world or pick any of 26 finishes.
+
+![Six console finishes](docs/images/finishes.png)
+
+## Install in FL Studio
 
 1. [Download the repository](https://github.com/HenokHabtamu-72/PXF/archive/refs/heads/main.zip) and extract it.
-2. Copy the **whole** [Builds/Windows/Planets.vst3](Builds/Windows/Planets.vst3) folder into `C:\Program Files\Common Files\VST3`.
-3. In FL Studio, choose **Options > Manage plugins > Find installed plugins**. Load **Planets** as a generator.
+2. Copy the complete [Builds/Windows/Planets.vst3](Builds/Windows/Planets.vst3) folder into `C:\Program Files\Common Files\VST3`.
+3. In FL Studio, choose **Options → Manage plugins → Find installed plugins**. Load **Planets** as a generator.
 
-[AGPL-3.0](LICENSE)
+[HenokHabtamu-72](https://github.com/HenokHabtamu-72) · [AGPL-3.0](LICENSE)
