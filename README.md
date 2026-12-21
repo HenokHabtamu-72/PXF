@@ -2,7 +2,7 @@
 
 **A VST3 synthesizer with 33 worlds to play.** Choose a world for its sound and use its orbits to shape the rhythm.
 
-[Install for Windows x64](#install-in-fl-studio)  ·  [Watch and listen · 13 seconds](https://raw.githubusercontent.com/HenokHabtamu-72/Planets/main/docs/Planets.mp4)  ·  [Explore the worlds](#cosmos)
+[Install for Windows x64](#install-in-fl-studio)  ·  [Watch and listen · 13 seconds](https://raw.githubusercontent.com/HenokHabtamu-72/Planets/main/docs/Planets.mp4)  ·  [Explore the worlds](#cosmos)  ·  [Build from source](#build-from-source)
 
 ![Earth and the Moon in Planets with the Obsidian finish](docs/images/cosmos.png)
 
@@ -79,5 +79,18 @@ Choose **Finish → Obsidian** for a near-black console, let the colours follow 
 1. [Download the repository](https://github.com/HenokHabtamu-72/Planets/archive/refs/heads/main.zip) and extract it.
 2. Copy the complete [Builds/Windows/Planets.vst3](Builds/Windows/Planets.vst3) folder into `C:\Program Files\Common Files\VST3`.
 3. In FL Studio, choose **Options → Manage plugins → Find installed plugins**. Load **Planets** as a generator.
+
+## Build from source
+
+For a Windows x64 build, use Git, CMake 3.22 or newer and Visual Studio with the C++ desktop tools. Run these commands in the repository root.
+
+```powershell
+cmake -B build -A x64 -DPLANETS_FORMATS=VST3
+cmake --build build --config Release --target Planets_VST3 --parallel
+```
+
+CMake fetches JUCE 9.0.7 on the first configure. To use a local checkout, add `-DPLANETS_JUCE_PATH="C:/path/to/JUCE"` to the first command.
+
+The plug-in bundle lands in `build/Planets_artefacts/Release/VST3/Planets.vst3`. See the [build workflow](.github/workflows/build.yml) for the Linux dependencies and the pluginval checks on both platforms.
 
 [HenokHabtamu-72](https://github.com/HenokHabtamu-72) · [AGPL-3.0](LICENSE)
