@@ -44,7 +44,7 @@ Hover to audition **245 factory presets**. Filter by world, star favourites and 
 
 | Browse | Lab |
 | --- | --- |
-| ![Preset browser and world preview](docs/images/browser.png) | ![Ranked variations in the Lab](docs/images/lab.png) |
+| ![Preset browser and world preview](docs/images/browser.png) | ![Four matches for a dropped sample in Lab](docs/images/lab.png) |
 | Pick a category or type part of a name. Hover to hear a patch, then click to load it. | Evolve variations, morph between presets or match a recorded note to four editable sounds. |
 
 ## Cosmos
