@@ -5,6 +5,16 @@ namespace planets
 {
 namespace AudioImport
 {
+    inline constexpr auto fileFilter = "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg";
+
+    // A drag may be queried repeatedly, before the host has written the file.
+    inline bool acceptsDrop (const juce::StringArray& files)
+    {
+        if (files.size() != 1 || ! juce::File::isAbsolutePath (files[0])) return false;
+        static const juce::WildcardFileFilter filter (fileFilter, {}, {});
+        return filter.isFileSuitable (juce::File (files[0]));
+    }
+
     struct Sound
     {
         std::vector<float> samples;

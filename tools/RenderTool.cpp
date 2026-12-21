@@ -7,6 +7,7 @@
 #include "engine/ModMatrix.h"
 #include "ui/KnobRenderer.h"
 #include "ui/Browser.h"
+#include "ui/LabPage.h"
 
 using namespace planets;
 
@@ -297,6 +298,74 @@ int main (int argc, char* argv[])
         args.set (2, {});
     }
     const auto& presets = xmlPresets.empty() ? factoryPresets : xmlPresets;
+
+    if (cmd == "drop-test" && args.size() > 1)
+    {
+        // Exercise the actual editor hit targets at host scale, including child controls.
+        const juce::StringArray files { juce::File::getCurrentWorkingDirectory().getChildFile (args[1]).getFullPathName() };
+        proc->uiScale = 1.25f;
+        proc->lastTab = 6;
+        proc->cosmosView = false;
+        PlanetsEditor editor (*proc);
+        editor.setVisible (true);
+        editor.advanceForScreenshot();
+        auto targetAt = [&] (int x, int y) -> juce::FileDragAndDropTarget*
+        {
+            for (auto* c = editor.getComponentAt (x*5/4, y*5/4); c != nullptr; c = c->getParentComponent())
+                if (auto* target = dynamic_cast<juce::FileDragAndDropTarget*> (c))
+                    if (target->isInterestedInFileDrag (files)) return target;
+            return nullptr;
+        };
+        auto waitFor = [] (auto ready)
+        {
+            for (int i = 0; i < 3000 && ! ready(); ++i)
+            {
+                juce::Thread::sleep (10);
+                juce::Timer::callPendingTimersSynchronously();
+            }
+            return ready();
+        };
+        auto* labPage = dynamic_cast<LabPage*> (targetAt (800,300));
+        if (labPage == nullptr || labPage != targetAt (250,570) || labPage != targetAt (80,480)) return 1;
+        if (labPage->isInterestedInFileDrag ({}) || labPage->isInterestedInFileDrag ({ files[0], files[0] })
+            || labPage->isInterestedInFileDrag ({ files[0] + ".mid" })) return 2;
+        labPage->fileDragEnter (files,800,300);
+        labPage->fileDragExit (files);
+        if (labPage->busy()) return 3;
+        labPage->filesDropped (files,250,510);
+        if (! labPage->busy() || labPage->isInterestedInFileDrag (files)) return 4;
+        if (! waitFor ([&] { labPage->refresh(); return ! labPage->busy(); })) return 5;
+        if (labPage->resultCount() != 4 || proc->currentPresetName != "Init") return 6;
+        std::puts ("Lab matched four sounds without loading a preset");
+        editor.showScreenshotView (0);
+        for (int mode : { engAnalog, engGranular, engWavetable, engSpectral })
+        {
+            auto* param = proc->apvts.getParameter ("oscA_engine");
+            param->setValueNotifyingHost (param->convertTo0to1 ((float) mode));
+            editor.advanceForScreenshot();
+            auto* display = targetAt (570,200);
+            if (mode == engAnalog) { if (display != nullptr) return 7; continue; }
+            if (display == nullptr) return 8;
+            display->fileDragEnter (files,100,80);
+            display->filesDropped (files,100,80);
+            if (mode == engGranular)
+            {
+                if (! waitFor ([&] { return proc->engine.getUserSample (0) != nullptr; })) return 9;
+                if (proc->engine.getUserSamplePath (0) != files[0] || proc->engine.getUserSample (1) != nullptr
+                    || proc->apvts.getRawParameterValue ("oscA_gr_src")->load() != 0) return 10;
+                std::puts ("Granular loaded the sample into oscillator A");
+            }
+            else
+            {
+                if (! waitFor ([&] { return proc->engine.imports.status[0].load() != 1; })) return 11;
+                if (! proc->engine.imports.get (0) || proc->engine.imports.pathFor (0) != files[0]
+                    || (int) proc->apvts.getRawParameterValue ("oscA_table")->load() != WavetableBank::firstUser()) return 12;
+                std::puts (mode == engWavetable ? "Wavetable drop passed" : "Spectral drop passed");
+                proc->engine.imports.load (0, {}, false);
+            }
+        }
+        return 0;
+    }
 
     if (cmd == "lab-test" && args.size() > 1)
     {

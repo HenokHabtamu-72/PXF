@@ -2,6 +2,7 @@
 #include "../PluginProcessor.h"
 #include "../engine/Wavetables.h"
 #include "../engine/Granular.h"
+#include "../engine/AudioImport.h"
 #include "BodyView.h"
 #include <map>
 
@@ -95,7 +96,7 @@ OscDisplay::OscDisplay (PlanetsProcessor& p, int osc) : proc (p), o (osc), pre (
     setInterceptsMouseClicks (false, false);
 }
 
-OscDisplay::~OscDisplay() { endScan(); }
+OscDisplay::~OscDisplay() { stopTimer(); endScan(); }
 
 juce::Rectangle<float> OscDisplay::scanBounds() const
 {
@@ -148,7 +149,7 @@ void OscDisplay::mouseUp (const juce::MouseEvent&)
 
 void OscDisplay::visibilityChanged()
 {
-    if (! isShowing()) endScan();
+    if (! isShowing()) { dragName.clear(); endScan(); }
 }
 
 float OscDisplay::pv (const char* suffix) const
@@ -160,17 +161,69 @@ float OscDisplay::pv (const char* suffix) const
 bool OscDisplay::isInterestedInFileDrag (const juce::StringArray& files)
 {
     const int mode = (int) pv ("engine");
-    return (mode == engWavetable || mode == engSpectral) && files.size() == 1
-           && juce::File (files[0]).hasFileExtension ("wav;aiff;aif;mp3;flac;ogg");
+    return (mode == engWavetable || mode == engSpectral || (mode == engGranular && ! pendingGrain.valid()))
+           && AudioImport::acceptsDrop (files);
+}
+
+void OscDisplay::fileDragEnter (const juce::StringArray& files, int, int)
+{
+    if (! isInterestedInFileDrag (files)) return;
+    dragName = juce::File (files[0]).getFileName();
+    repaint();
+}
+
+void OscDisplay::fileDragExit (const juce::StringArray&)
+{
+    dragName.clear();
+    repaint();
 }
 
 void OscDisplay::filesDropped (const juce::StringArray& files, int, int)
 {
-    if (isInterestedInFileDrag (files)) importFile (juce::File (files[0]));
+    fileDragExit (files);
+    if (isVisible() && isInterestedInFileDrag (files)) importFile (juce::File (files[0]));
+}
+
+void OscDisplay::timerCallback()
+{
+    if (pendingGrain.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+    stopTimer();
+    auto loaded = pendingGrain.get();
+    repaint();
+    if (proc.presetVersion.load() != loaded.presetVersion || (int) pv ("engine") != engGranular) return;
+    if (loaded.sample == nullptr)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Planets", loaded.error);
+        return;
+    }
+    proc.engine.setUserSample (o, std::move (loaded.sample), loaded.file.getFullPathName());
+    if (auto* param = proc.apvts.getParameter (pre + "gr_src"))
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (0.0f);
+        param->endChangeGesture();
+    }
+    cachedSrc = nullptr;
 }
 
 void OscDisplay::importFile (const juce::File& file)
 {
+    const int mode = (int) pv ("engine");
+    if (mode == engGranular)
+    {
+        if (pendingGrain.valid()) return;
+        // Decode away from the host's UI and audio threads. Only the timer publishes the result.
+        pendingGrain = std::async (std::launch::async, [file, version = proc.presetVersion.load()]
+        {
+            GrainLoad result { file, {}, {}, version };
+            result.sample = GrainSourceBank::loadFile (file, result.error);
+            return result;
+        });
+        startTimerHz (30);
+        repaint();
+        return;
+    }
+    if (mode != engWavetable && mode != engSpectral) return;
     const int first = WavetableBank::firstUser();
     int slot = (int) pv ("table") - first;
     if (slot < 0)
@@ -239,6 +292,20 @@ void OscDisplay::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) r.getCentreY(), r.getX() + 6.0f, r.getRight() - 6.0f);
 
     const int engine = (int) pv ("engine");
+    if (dragName.isNotEmpty() || (engine == engGranular && pendingGrain.valid()))
+    {
+        const bool dragging = dragName.isNotEmpty();
+        g.setColour (theme().accent);
+        if (dragging) g.drawRoundedRectangle (r.reduced (2), 6, 1.5f);
+        g.setFont (Fonts::title (20));
+        g.setColour (wellText());
+        g.drawText (! dragging ? "Loading sample" : engine == engGranular ? "Drop to granulate" : "Drop to import",
+                    r.translated (0, dragging ? -16.0f : 0.0f), juce::Justification::centred);
+        g.setFont (Fonts::regular (16));
+        g.setColour (wellDim());
+        g.drawText (dragName, r.reduced (20,0).translated (0,18), juce::Justification::centred);
+        return;
+    }
     int slot = (int) pv ("table") - WavetableBank::firstUser();
     if ((engine == engWavetable || engine == engSpectral) && slot >= 0)
     {
@@ -589,7 +656,8 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
     const auto& names = GrainSourceBank::sourceNames();
     g.setFont (Fonts::ui (14.0f));
     g.setColour (wellText());
-    g.drawText (names[juce::jlimit (0, names.size() - 1, s)], r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft, false);
+    const auto label = s == 0 && src != nullptr ? src->name : names[juce::jlimit (0, names.size() - 1, s)];
+    g.drawText (label, r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft);
     auto area = r.reduced (14.0f, 26.0f);
     if (src == nullptr || src->length() < 16)
     {
@@ -836,7 +904,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
     auto a = d.holder.getLocalBounds().reduced (10, 4);
     auto head = a.removeFromTop (32);
     head.removeFromLeft (230);
-    d.display->setInterceptsMouseClicks (eng == engWavetable || eng == engSpectral, false);
+    d.display->setInterceptsMouseClicks (eng == engWavetable || eng == engSpectral || eng == engGranular, false);
     d.load.setButtonText (eng == engGranular ? "Load sample" : "Import");
     if (eng == engWavetable || eng == engSpectral)
     {
@@ -1082,24 +1150,15 @@ void OscPage::refresh()
 
 void OscPage::chooseSample (int osc)
 {
-    const bool table = (int) value (oscPrefix (osc) + "engine") != engGranular;
-    chooser = std::make_unique<juce::FileChooser> (table ? "Import a table or audio" : "Load a sample to granulate", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    const int engine = (int) value (oscPrefix (osc) + "engine");
+    chooser = std::make_unique<juce::FileChooser> (engine == engGranular ? "Load a sample to granulate" : "Import a table or audio", juce::File(), AudioImport::fileFilter);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this, osc, table] (const juce::FileChooser& fc)
+                          [this, osc, engine] (const juce::FileChooser& fc)
     {
         const auto f = fc.getResult();
         if (! f.existsAsFile()) return;
-        if (table) { details[(size_t) osc]->display->importFile (f); return; }
-        juce::String err;
-        if (auto src = GrainSourceBank::loadFile (f, err))
-        {
-            proc.engine.setUserSample (osc, std::move (src), f.getFullPathName());
-            if (auto* prm = proc.apvts.getParameter (oscPrefix (osc) + "gr_src"))
-                prm->setValueNotifyingHost (0.0f);
-            details[(size_t) osc]->display->refresh();
-        }
-        else
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Planets", err);
+        if (engine == (int) value (oscPrefix (osc) + "engine"))
+            details[(size_t) osc]->display->importFile (f);
     });
 }
 

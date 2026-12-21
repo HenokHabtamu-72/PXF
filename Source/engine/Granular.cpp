@@ -462,14 +462,23 @@ std::unique_ptr<GrainSource> GrainSourceBank::loadFile (const juce::File& file, 
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
-    if (reader == nullptr) { error = "Unsupported or unreadable audio file"; return {}; }
+    if (reader == nullptr || ! std::isfinite (reader->sampleRate) || reader->sampleRate < 4000
+        || reader->sampleRate > 384000 || reader->numChannels == 0 || reader->numChannels > 32)
+    {
+        error = "Unsupported or unreadable audio file";
+        return {};
+    }
 
     const auto maxLen = (juce::int64) (reader->sampleRate * 60.0);
     const int len = (int) std::min (reader->lengthInSamples, maxLen);
     if (len < 64) { error = "File is too short"; return {}; }
 
     juce::AudioBuffer<float> buf ((int) reader->numChannels, len);
-    reader->read (&buf, 0, len, 0, true, true);
+    if (! reader->read (&buf, 0, len, 0, true, true))
+    {
+        error = "Could not read the sample. Try another audio file.";
+        return {};
+    }
 
     auto src = std::make_unique<GrainSource>();
     src->name = file.getFileNameWithoutExtension();

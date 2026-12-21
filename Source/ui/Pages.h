@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Widgets.h"
+#include <future>
 #include "../engine/Modulators.h"
 
 class PlanetsProcessor;
@@ -31,7 +32,7 @@ protected:
 };
 
 // --------------------------------------------------------------------------------------------
-class OscDisplay : public juce::Component, public juce::FileDragAndDropTarget
+class OscDisplay : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     OscDisplay (PlanetsProcessor& p, int osc);
@@ -42,12 +43,24 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     bool hitTest (int x, int y) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     void importFile (const juce::File&);
     int revision = -1;
     void paint (juce::Graphics&) override;
     void refresh();
 private:
+    struct GrainLoad
+    {
+        juce::File file;
+        juce::String error;
+        std::unique_ptr<GrainSource> sample;
+        int presetVersion;
+    };
+    std::future<GrainLoad> pendingGrain;
+    juce::String dragName;
+    void timerCallback() override;
     void endScan();
     juce::Rectangle<float> scanBounds() const;
     juce::RangedAudioParameter* scanning = nullptr;

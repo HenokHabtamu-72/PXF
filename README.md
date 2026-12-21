@@ -28,6 +28,12 @@ Drag across the wavetable to scan its frames. Open **Mod sources** and drag a so
 | ![Lorenz phase portrait](docs/images/chaos.png) | ![Strings morphing into choir](docs/images/spectral.png) |
 | Move from a steady pitch to chaos across six systems. Couple a detuned twin or drive it with another oscillator. | Morph up to 64 partials between two timbres. Stretch, shuffle or freeze them while holding the formants in place. |
 
+### Drag samples from FL Studio
+
+Drag one audio file from the FL Studio Browser and release it over **Lab** to start **Match**. A clear single note works best. Hover to audition the four matches, then click one to load it.
+
+To play the sample itself, select **Granular** in **Synth → Osc** and drop it onto the waveform. Dropping it on a Wavetable or Spectral display imports it into a user table instead. WAV, AIFF, FLAC, MP3 and OGG files are supported.
+
 ## Find a sound
 
 Hover to audition **245 factory presets**. Filter by world, star favourites and save your own.

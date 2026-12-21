@@ -1,5 +1,6 @@
 #include "LabPage.h"
 #include "../PluginProcessor.h"
+#include "../engine/AudioImport.h"
 
 namespace planets
 {
@@ -41,7 +42,7 @@ LabPage::LabPage (PlanetsProcessor& processor) : Page (processor)
     stop.onClick = [this] { if (search) { search->cancel = true; summary = "Cancelling"; } };
     match.onClick = [this]
     {
-        chooser = std::make_unique<juce::FileChooser> ("Match a sound",juce::File(),"*.wav;*.flac;*.aif;*.aiff;*.ogg;*.mp3");
+        chooser = std::make_unique<juce::FileChooser> ("Match a sound",juce::File(),AudioImport::fileFilter);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [this] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) start (fc.getResult()); });
     };
@@ -81,7 +82,7 @@ void LabPage::capture()
 
 void LabPage::visibilityChanged()
 {
-    if (! isVisible()) { hover (-1); return; }
+    if (! isVisible()) { dragName.clear(); hover (-1); return; }
     const auto previous = target.getText();
     target.clear (juce::dontSendNotification);
     users = PresetLibrary::loadUserPresets();
@@ -100,9 +101,36 @@ void LabPage::apply (const Preset& p)
     proc.currentFactoryIndex = -1;
 }
 
+bool LabPage::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return ! busy() && AudioImport::acceptsDrop (files);
+}
+
+void LabPage::fileDragEnter (const juce::StringArray& files, int, int)
+{
+    if (! isInterestedInFileDrag (files)) return;
+    hover (-1);
+    dragName = juce::File (files[0]).getFileName();
+    repaint();
+}
+
+void LabPage::fileDragExit (const juce::StringArray&)
+{
+    dragName.clear();
+    repaint();
+}
+
+void LabPage::filesDropped (const juce::StringArray& files, int, int)
+{
+    fileDragExit (files);
+    if (isVisible() && isInterestedInFileDrag (files))
+        start (juce::File (files[0]));
+}
+
 void LabPage::start (juce::File file)
 {
     if (search) return;
+    dragName.clear();
     hover (-1);
     results.clear(); selected = -1;
     search = std::make_unique<lab::Search>();
@@ -189,9 +217,22 @@ void LabPage::paint (juce::Graphics& g)
     text (juce::String ((int) amount.getValue())+"%",416,60,62,t.text);
     text (juce::String ((int) seed.getValue()),416,104,62,t.text);
     text (juce::String ((int) mix.getValue())+"%",416,338,62,t.text);
-    text ("Choose a clear, single note. The search listens to",28,439,440,t.text);
-    text ("the first 750 ms and returns four editable sounds.",28,462,440,t.text);
+    text ("Drag a sample from the FL Studio Browser into Lab.",28,439,440,t.text);
+    text ("Use a single note. Match listens to the first 750 ms.",28,462,440,t.dim);
     drawWell (g,{514,41,(float) w-540,(float) h-126});
+    if (dragName.isNotEmpty())
+    {
+        g.setColour (t.accent);
+        g.drawRoundedRectangle (11,400,476,(float) h-413,6,1.5f);
+        g.drawRoundedRectangle (515,42,(float) w-542,(float) h-128,6,1.5f);
+        g.setFont (Fonts::title (24));
+        g.setColour (wellText());
+        g.drawText ("Drop to match",540,h/2-56,w-592,36,juce::Justification::centred);
+        g.setFont (Fonts::regular (17));
+        g.setColour (wellDim());
+        g.drawText (dragName,540,h/2-12,w-592,26,juce::Justification::centred);
+        return;
+    }
     text (summary,536,56,w-780,wellText(),17);
     text (source,w-250,56,204,wellDim(),14);
     g.setColour (wellGrid()); g.drawHorizontalLine (88,534,(float) w-46);
