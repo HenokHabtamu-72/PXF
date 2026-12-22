@@ -24,6 +24,7 @@ AudioImport::Sound AudioImport::read (const juce::File& file, double seconds)
     }
     if (peak < 1.e-7f) return {};
     for (auto& v : result.samples) v /= peak;
+    result.peak = peak;
     return result;
 }
 
@@ -78,7 +79,7 @@ static int frameLength (const juce::File& f, int samples)
     return samples % 2048 == 0 && samples <= 2048 * 256 ? 2048 : 0;
 }
 
-std::unique_ptr<Wavetable> AudioImport::analyse (const juce::File& file)
+std::unique_ptr<Wavetable> AudioImport::analyse (const juce::File& file, bool keep, bool keepOffset)
 {
     auto sound = read (file, 60);
     const auto& x = sound.samples;
@@ -115,7 +116,9 @@ std::unique_ptr<Wavetable> AudioImport::analyse (const juce::File& file)
     }
     auto table = std::make_unique<Wavetable>();
     table->name = file.getFileNameWithoutExtension();
-    table->buildFromTimeDomain (cycles, length != 0);
+    keep = keep && length != 0;
+    if (keep) for (auto& c : cycles) for (auto& v : c) v *= sound.peak;
+    table->buildFromTimeDomain (cycles, length != 0, keep, keep && keepOffset);
     auto& src = table->source;
     src.name = table->name;
     if (! length)
@@ -150,7 +153,10 @@ void UserTables::load (int slot, const juce::String& path, bool background)
             std::lock_guard<std::mutex> guard (mutex);
             if (ticket != generation[slot]) return;
         }
-        auto next = juce::File::isAbsolutePath (path) ? AudioImport::analyse (juce::File (path)) : nullptr;
+        const bool keep = path.contains (AudioImport::keepLevels);
+        const auto name = keep ? path.upToLastOccurrenceOf (AudioImport::keepLevels, false, false) : path;
+        auto next = juce::File::isAbsolutePath (name) ? AudioImport::analyse (juce::File (name), keep, path.contains (",offset")) : nullptr;
+        if (next != nullptr && keep) next->stepping = path.endsWith (",step") ? 1 : path.endsWith (",fade") ? 2 : 0;
         std::lock_guard<std::mutex> guard (mutex);
         if (ticket != generation[slot]) return;
         pointers[slot].store (next.get());

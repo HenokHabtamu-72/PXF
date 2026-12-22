@@ -457,7 +457,38 @@ std::unique_ptr<GrainSource> GrainSourceBank::build (int index) const
     return src;
 }
 
-std::unique_ptr<GrainSource> GrainSourceBank::loadFile (const juce::File& file, juce::String& error)
+static void findSlices (GrainSource& src, const juce::StringPairArray& info)
+{
+    const int len = (int) src.data.size();
+    for (int i = 0, n = std::min (128, info["NumCuePoints"].getIntValue()); i < n; ++i)
+    {
+        const int at = info["Cue" + juce::String (i) + "Offset"].getIntValue();
+        if (at >= 0 && at < len) src.slices.push_back (at);
+    }
+    if (! src.slices.empty()) return;
+
+    // no cue points: a new slice starts where the level jumps
+    const int hop = std::max (32, (int) (src.sampleRate * 0.01f)), hops = len / hop;
+    std::vector<float> level ((size_t) hops, 0.0f);
+    float top = 0.0f;
+    for (int h = 0; h < hops; ++h)
+    {
+        float e = 0.0f;
+        for (int i = 0; i < hop; ++i) { const float v = src.data[(size_t) (h * hop + i)]; e += v * v; }
+        level[(size_t) h] = std::sqrt (e / (float) hop);
+        top = std::max (top, level[(size_t) h]);
+    }
+    src.slices.push_back (0);
+    for (int h = 6; h < hops && src.slices.size() < 128; ++h)
+    {
+        float before = 0.0f;
+        for (int k = 1; k <= 6; ++k) before += level[(size_t) (h - k)] / 6.0f;
+        if (level[(size_t) h] > 2.2f * before + 0.03f * top && h * hop - src.slices.back() > (int) (src.sampleRate * 0.09f))
+            src.slices.push_back (std::max (0, h * hop - hop / 2));
+    }
+}
+
+static std::unique_ptr<GrainSource> readAudio (const juce::File& file, juce::String& error, juce::int64 from = 0, juce::int64 most = 0)
 {
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
@@ -470,11 +501,12 @@ std::unique_ptr<GrainSource> GrainSourceBank::loadFile (const juce::File& file, 
     }
 
     const auto maxLen = (juce::int64) (reader->sampleRate * 60.0);
-    const int len = (int) std::min (reader->lengthInSamples, maxLen);
+    from = juce::jlimit ((juce::int64) 0, std::max ((juce::int64) 0, reader->lengthInSamples - 64), from);
+    const int len = (int) std::min (reader->lengthInSamples - from, most > 0 ? std::min (most, maxLen) : maxLen);
     if (len < 64) { error = "File is too short"; return {}; }
 
     juce::AudioBuffer<float> buf ((int) reader->numChannels, len);
-    if (! reader->read (&buf, 0, len, 0, true, true))
+    if (! reader->read (&buf, 0, len, from, true, true))
     {
         error = "Could not read the sample. Try another audio file.";
         return {};
@@ -490,9 +522,191 @@ std::unique_ptr<GrainSource> GrainSourceBank::loadFile (const juce::File& file, 
         const float* r = buf.getReadPointer (ch);
         for (int i = 0; i < len; ++i) src->data[(size_t) i] += r[i] / (float) buf.getNumChannels();
     }
+    float peak = 0.0f;
+    for (float v : src->data) peak = std::max (peak, std::abs (v));
+    if (buf.getNumChannels() >= 2)
+    {
+        const float* l = buf.getReadPointer (0);
+        const float* r = buf.getReadPointer (1);
+        float wide = 0.0f;
+        src->side.resize ((size_t) len + 4);
+        for (int i = 0; i < len; ++i) wide = std::max (wide, std::abs (src->side[(size_t) i] = 0.5f * (l[i] - r[i])));
+        for (int i = 0; i < 4; ++i) src->side[(size_t) (len + i)] = src->side[(size_t) i];
+        if (wide < 1.0e-5f) src->side.clear();
+    }
+    if (peak > 1.0e-6f)
+    {
+        src->gain = peak / 0.95f;
+        for (auto& v : src->side) v *= 0.95f / peak;
+    }
     normalise (src->data, 0.95f);
+    if (most == 0) findSlices (*src, reader->metadataValues);
     for (int i = 0; i < 4; ++i) src->data.push_back (src->data[(size_t) i]);
     return src;
+}
+
+/** Reads the parts of an .sfz file that place recordings on the keyboard: files, key and velocity ranges, tuning, level, and loops. */
+static std::unique_ptr<GrainSource> readInstrument (const juce::File& file, juce::String& error)
+{
+    juce::StringPairArray global, group;
+    std::vector<juce::StringPairArray> regions;
+    juce::String folder;
+    int where = 0;   // 0 global, 1 group, 2 region, 3 anything else
+    for (auto line : juce::StringArray::fromLines (file.loadFileAsString()))
+    {
+        line = line.upToFirstOccurrenceOf ("//", false, false);
+        int pos = 0;
+        while (pos < line.length())
+        {
+            if (juce::CharacterFunctions::isWhitespace (line[pos])) { ++pos; continue; }
+            if (line[pos] == '<')
+            {
+                const int end = line.indexOfChar (pos, '>');
+                if (end < 0) break;
+                const auto tag = line.substring (pos + 1, end).trim().toLowerCase();
+                if (tag == "global") { where = 0; global.clear(); group.clear(); }
+                else if (tag == "group" || tag == "master") { where = 1; group.clear(); }
+                else if (tag == "region") { where = 2; auto all = global; all.addArray (group); regions.push_back (all); }
+                else where = 3;
+                pos = end + 1;
+                continue;
+            }
+            const int eq = line.indexOfChar (pos, '=');
+            if (eq < 0) break;
+            int end = line.length();
+            if (const int next = line.indexOfChar (eq + 1, '='); next > 0)
+            {
+                int w = next - 1;
+                while (w > eq && (juce::CharacterFunctions::isLetterOrDigit (line[w]) || line[w] == '_')) --w;
+                if (juce::CharacterFunctions::isWhitespace (line[w])) end = w;
+            }
+            if (const int tag = line.indexOfChar (eq + 1, '<'); tag > 0) end = std::min (end, tag);
+            const auto key = line.substring (pos, eq).trim().toLowerCase(), value = line.substring (eq + 1, end).trim();
+            if (key == "default_path") folder = value.replaceCharacter ('\\', '/');
+            else if (where == 0) global.set (key, value);
+            else if (where == 1) group.set (key, value);
+            else if (where == 2) regions.back().set (key, value);
+            pos = end;
+        }
+    }
+
+    auto number = [] (const juce::StringPairArray& r, const char* key, float fallback)
+    {
+        const auto v = r[key];
+        if (v.isEmpty()) return fallback;
+        if (! juce::CharacterFunctions::isLetter (v[0])) return v.getFloatValue();
+        static constexpr int step[7] = { 9, 11, 0, 2, 4, 5, 7 };   // a to g
+        const int letter = (int) juce::CharacterFunctions::toLowerCase (v[0]) - 'a';
+        if (letter < 0 || letter > 6) return fallback;
+        const int sharp = v[1] == '#' ? 1 : v[1] == 'b' ? -1 : 0;
+        return (float) (step[letter] + sharp + 12 * (v.substring (sharp != 0 ? 2 : 1).getIntValue() + 1));
+    };
+    struct Part { GrainSource::Zone zone; juce::File file; juce::int64 from = 0, length = 0; float root = 60.0f; double loopA = 0.0, loopB = 0.0, fade = 0.0; };
+    std::vector<Part> parts;
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    for (auto& r : regions)
+    {
+        const auto name = r["sample"].replaceCharacter ('\\', '/');
+        if (name.isEmpty() || name.startsWithChar ('*') || parts.size() >= 512) continue;
+        Part p;
+        const auto base = file.getParentDirectory();
+        p.file = juce::File::isAbsolutePath (name) ? juce::File (name) : base.getChildFile (folder + name);
+        if (! p.file.existsAsFile()) p.file = base.getChildFile (folder + "/" + name);
+        if (! p.file.existsAsFile()) p.file = base.getChildFile (name);
+        std::unique_ptr<juce::AudioFormatReader> reader (p.file.existsAsFile() ? fm.createReaderFor (p.file) : nullptr);
+        if (reader == nullptr || reader->lengthInSamples < 64) continue;
+        const float key = number (r, "key", -1.0f);
+        p.zone.loKey = (int) number (r, "lokey", key >= 0.0f ? key : 0.0f);
+        p.zone.hiKey = (int) number (r, "hikey", key >= 0.0f ? key : 127.0f);
+        p.zone.loVel = (int) number (r, "lovel", 0.0f);
+        p.zone.hiVel = (int) number (r, "hivel", 127.0f);
+        p.zone.gain = juce::Decibels::decibelsToGain (juce::jlimit (-60.0f, 24.0f, number (r, "volume", 0.0f)));
+        p.zone.velTrack = juce::jlimit (0.0f, 1.0f, 0.01f * number (r, "amp_veltrack", 100.0f));
+        p.root = number (r, "pitch_keycenter", key >= 0.0f ? key : 60.0f) - number (r, "transpose", 0.0f) - 0.01f * number (r, "tune", 0.0f);
+        p.from = juce::jlimit ((juce::int64) 0, reader->lengthInSamples - 64, (juce::int64) number (r, "offset", 0.0f));
+        const auto end = std::min (reader->lengthInSamples, (juce::int64) number (r, "end", (float) reader->lengthInSamples) + 1);
+        p.length = std::max ((juce::int64) 64, end - p.from);
+        if (r["loop_mode"].startsWith ("loop"))
+        {
+            p.loopA = (double) number (r, "loop_start", 0.0f) - (double) p.from;
+            p.loopB = (double) number (r, "loop_end", (float) end) - (double) p.from;
+            p.fade = number (r, "loop_crossfade", 0.0f) * reader->sampleRate;
+        }
+        parts.push_back (std::move (p));
+    }
+    if (parts.empty()) { error = "None of the samples of this instrument were found"; return {}; }
+
+    // a large instrument keeps two velocity layers, then the first seconds of each recording
+    constexpr juce::int64 budget = 14'000'000;
+    auto total = [&parts] { juce::int64 t = 0; for (auto& p : parts) t += p.length; return t; };
+    if (total() > budget)
+    {
+        std::vector<char> used (parts.size(), 0);
+        for (int vel : { 100, 45 })
+            for (int note = 0; note < 128; ++note)
+                for (size_t i = 0; i < parts.size(); ++i)
+                    if (const auto& z = parts[i].zone; note >= z.loKey && note <= z.hiKey && vel >= z.loVel && vel <= z.hiVel) { used[i] = 1; break; }
+        std::vector<Part> kept;
+        for (size_t i = 0; i < parts.size(); ++i) if (used[i]) kept.push_back (std::move (parts[i]));
+        if (! kept.empty()) parts = std::move (kept);
+    }
+    const juce::int64 most = total() > budget ? std::max ((juce::int64) 90'000, budget / (juce::int64) parts.size()) : std::numeric_limits<int>::max();
+
+    std::atomic<size_t> next { 0 };
+    auto work = [&parts, &next, most]
+    {
+        for (size_t i = next++; i < parts.size(); i = next++)
+        {
+            auto& p = parts[i];
+            const auto length = p.loopB > p.loopA ? p.length : std::min (p.length, most);
+            juce::String ignored;
+            auto s = readAudio (p.file, ignored, p.from, length);
+            if (s == nullptr) continue;
+            if (length < p.length)
+                for (int k = 0, n = std::min (s->length(), 9000); k < n; ++k)
+                {
+                    const float g = (float) k / (float) n;
+                    s->data[(size_t) (s->length() - 1 - k)] *= g;
+                    if (! s->side.empty()) s->side[(size_t) (s->length() - 1 - k)] *= g;
+                }
+            s->rootNote = p.root;
+            const double last = std::max (1, s->length() - 1);
+            if (p.loopB > p.loopA)
+            {
+                p.zone.loopStart = (float) juce::jlimit (0.0, 1.0, p.loopA / last);
+                p.zone.loopEnd = (float) juce::jlimit (0.0, 1.0, p.loopB / last);
+                p.zone.loopFade = (float) juce::jlimit (0.0, 1.0, p.fade / (p.loopB - p.loopA));
+            }
+            p.zone.source = std::move (s);
+        }
+    };
+    std::vector<std::thread> helpers;
+    for (int i = 0; i < 3 && parts.size() > 3; ++i) helpers.emplace_back (work);
+    work();
+    for (auto& h : helpers) h.join();
+
+    auto out = std::make_unique<GrainSource>();
+    const GrainSource* middle = nullptr;
+    float distance = 1.0e9f;
+    for (auto& p : parts)
+    {
+        if (p.zone.source == nullptr) continue;
+        if (const float d = std::abs (p.root - 60.0f); d < distance) { distance = d; middle = p.zone.source.get(); }
+        out->zones.push_back (std::move (p.zone));
+    }
+    if (middle == nullptr) { error = "Could not read the samples of this instrument"; return {}; }
+    out->data = middle->data;   // shown on the display
+    out->sampleRate = middle->sampleRate;
+    out->rootNote = middle->rootNote;
+    out->gain = middle->gain;
+    out->name = file.getFileNameWithoutExtension();
+    return out;
+}
+
+std::unique_ptr<GrainSource> GrainSourceBank::loadFile (const juce::File& file, juce::String& error)
+{
+    return file.hasFileExtension ("sfz") ? readInstrument (file, error) : readAudio (file, error);
 }
 
 } // namespace planets

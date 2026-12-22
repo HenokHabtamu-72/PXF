@@ -129,10 +129,30 @@ std::vector<float> reference (const juce::File& file)
 }
 }
 
+/** A changed sound is a new one: it is no longer the library or pack sound it came from. */
+static void detach (Preset& p)
+{
+    p.factory = false;
+    p.file = juce::File();
+    p.pack.clear();
+    p.slot.clear();
+}
+
+/** "A + B". Blending blends keeps each name once, and at most three of them. */
+static juce::String blendName (const juce::String& a, const juce::String& b)
+{
+    juce::StringArray parts;
+    for (auto& name : { a, b })
+        for (auto rest = name; rest.isNotEmpty(); rest = rest.contains (" + ") ? rest.fromFirstOccurrenceOf (" + ", false, false) : juce::String())
+            parts.addIfNotAlreadyThere (rest.upToFirstOccurrenceOf (" + ", false, false));
+    if (parts.size() > 3) parts.removeRange (3, parts.size());
+    return parts.joinIntoString (" + ");
+}
+
 Preset mutate (const Preset& a, float amount, Rng& rng)
 {
     Preset p = a;
-    p.factory = false; p.file = juce::File();
+    detach (p);
     const auto& reg = ParamRegistry::get();
     for (int i = 0; i < reg.size(); ++i)
     {
@@ -148,8 +168,8 @@ Preset morph (const Preset& a, const Preset& b, float t)
     if (t <= 0) return a;
     if (t >= 1) return b;
     Preset p = t < .5f ? a : b;
-    p.name = a.name + " + " + b.name;
-    p.factory = false; p.file = juce::File();
+    p.name = blendName (a.name, b.name);
+    detach (p);
     const auto& reg = ParamRegistry::get();
     const auto x = resolvePresetValues (a), y = resolvePresetValues (b);
     for (int i = 0; i < reg.size(); ++i)
@@ -249,7 +269,7 @@ void Search::run()
             auto& p = result.patch;
             p.description = "From " + p.name;
             p.name = (match ? file.getFileNameWithoutExtension() : anchor.name) + " " + juce::String (++index);
-            p.factory = false; p.file = juce::File();
+            detach (p);
         }
         message = match ? "Closest sounds   /   " + juce::String (juce::roundToInt (target.hz)) + " Hz" : "Closest variations first";
         progress = 1;

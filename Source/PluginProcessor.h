@@ -4,12 +4,13 @@
 #include "engine/SynthEngine.h"
 #include "presets/Presets.h"
 #include "presets/PreviewPlayer.h"
+#include "lab/Session.h"
 
 class PlanetsProcessor : public juce::AudioProcessor
 {
 public:
     PlanetsProcessor();
-    ~PlanetsProcessor() override;
+    ~PlanetsProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -41,6 +42,7 @@ public:
     /** Captures the current sound as a preset. */
     planets::Preset captureState (const juce::String& name, const juce::String& category) const;
     void initSound();
+    juce::String currentPackKey;              // the pack sound that is loaded, if it came from a pack
 
     juce::String getMacroName (int i) const;
     void setMacroName (int i, const juce::String& n);
@@ -49,6 +51,8 @@ public:
     planets::SynthEngine engine;
     juce::MidiKeyboardState keyboardState;
     planets::PreviewPlayer preview;           // preset browser hover audition, mixed into the output
+
+    planets::lab::Session lab;                // the Lab page: morph slots, searches and results
 
     juce::String currentPresetName { "Init" };
     juce::String currentPresetCategory { "Synths" };

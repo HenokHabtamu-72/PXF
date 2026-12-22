@@ -112,7 +112,7 @@ public:
         const bool cur = owner.isCurrent (*e);
         const bool over = isMouseOver (true) && owner.renameRow != row;
         const bool fav = owner.favorites->isFavorite (e->key);
-        const bool isUser = e->factoryIndex < 0;
+        const bool isUser = e->p->editable();
         const bool asking = owner.deleteRow == row;
 
         if (cur)
@@ -202,6 +202,8 @@ public:
         auto notesR = actions ? l.notes.withRight (l.rename.getX() - 8) : l.notes;
         juce::String notes = e->p->description;
         if (notes.isEmpty() && isUser) notes = "Your preset";
+        if (e->p->pack.isNotEmpty() && owner.bank != Bank::pack)
+            notes = SoundPack::labelFor (e->p->pack) + (notes.isEmpty() ? juce::String() : juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + notes);
         g.setColour (inkDim.withMultipliedAlpha (0.85f));
         g.drawText (notes, notesR, juce::Justification::centredLeft, true);
         if (actions)
@@ -271,7 +273,7 @@ private:
             if (l.confirm.contains (p)) return zConfirm;
             if (l.keep.contains (p)) return zKeep;
         }
-        else if (e->factoryIndex < 0)
+        else if (e->p->editable())
         {
             if (l.rename.contains (p)) return zRename;
             if (l.del.contains (p)) return zDelete;
@@ -316,10 +318,6 @@ public:
                 g.fillRect (r.getX(), getHeight() - 2, r.getWidth(), 2);
             }
         }
-        // a quiet divider between the categories and your own collections
-        const auto f = rects[(size_t) tabFavorites];
-        g.setColour (t.outline);
-        g.fillRect (f.getX() - kGroupGap / 2 - kGap / 2, 9, 1, getHeight() - 18);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
@@ -340,7 +338,7 @@ public:
     }
 
 private:
-    static constexpr int kGap = 22, kGroupGap = 26;
+    static constexpr int kGap = 19;
     static juce::Font labelFont() { return Fonts::ui (16.0f); }
     static juce::Font countFont() { return Fonts::ui (13.0f); }
 
@@ -349,7 +347,6 @@ private:
         int x = 2;
         for (int i = 0; i < kNumTabs; ++i)
         {
-            if (i == tabFavorites) x += kGroupGap;
             // the label is drawn from a whole-pixel width, so leave a little slack for the count
             const int w = (int) std::ceil (textWidth (labelFont(), owner.tabName (i)) + 9.0f
                                            + textWidth (countFont(), juce::String (owner.counts[(size_t) i])));
@@ -406,6 +403,24 @@ PresetBrowser::PresetBrowser (PlanetsProcessor& p) : proc (p)
     worldBox.onChange = [this] { filter(); selectCurrent(); };
     addAndMakeVisible (worldBox);
 
+    sortBox.addItemList ({ "Bank order", "Sort by name", "Sort by type", "Sort by planet" }, 1);
+    sortBox.setTooltip ("Order of the list");
+    sortBox.setSelectedId (1, juce::dontSendNotification);
+    sortBox.onChange = [this] { filter(); selectCurrent(); };
+    packName.setTextToShowWhenEmpty ("Name this pack", theme().dim);
+    packName.setFont (Fonts::ui (16.0f));
+    packName.onReturnKey = [this] { createPack(); };
+    createBtn.setTooltip ("Save the sounds in this list as a new extension pack");
+    createBtn.onClick = [this] { createPack(); };
+    addAndMakeVisible (sortBox);
+    addChildComponent (packName);
+    addChildComponent (createBtn);
+
+    addChildComponent (morePacks);
+    setButtonStyle (morePacks, ButtonStyle::segment);
+    morePacks.setTooltip ("Your other packs");
+    morePacks.onClick = [this] { showMorePacks(); };
+
     const bool previewOn = favorites->previewEnabled();
     previewBtn.setToggleState (previewOn, juce::dontSendNotification);
     previewBtn.setTooltip ("Play a short phrase when the mouse rests on a preset");
@@ -438,9 +453,9 @@ PresetBrowser::PresetBrowser (PlanetsProcessor& p) : proc (p)
     saveBtn.setTooltip ("Save the current sound as your own preset");
     saveBtn.onClick = [this] { showSaveRow (! saving); };
     folderBtn.setTooltip ("Open the folder that holds your presets");
-    folderBtn.onClick = []
+    folderBtn.onClick = [this]
     {
-        const auto dir = PresetLibrary::userFolder();
+        const auto dir = bank == Bank::pack || bank == Bank::favorites ? PresetLibrary::packFolder() : PresetLibrary::userFolder();
         dir.createDirectory();
         dir.startAsProcess();
     };
@@ -471,6 +486,7 @@ PresetBrowser::PresetBrowser (PlanetsProcessor& p) : proc (p)
     addChildComponent (renameBox);
 
     reload();
+    showBankOfCurrent();
 }
 
 PresetBrowser::~PresetBrowser()
@@ -489,14 +505,13 @@ const PresetBrowser::Entry* PresetBrowser::entry (int row) const
 juce::String PresetBrowser::tabName (int t) const
 {
     if (t == tabAll) return "All";
-    if (t == tabFavorites) return "Favorites";
-    if (t == tabUser) return "User";
     return PresetLibrary::categories()[t - 1];
 }
 
 bool PresetBrowser::isCurrent (const Entry& e) const
 {
     if (e.factoryIndex >= 0) return e.factoryIndex == proc.currentFactoryIndex;
+    if (e.p->pack.isNotEmpty() || proc.currentPackKey.isNotEmpty()) return e.key == proc.currentPackKey;
     return proc.currentFactoryIndex < 0 && e.p->name == proc.currentPresetName;
 }
 
@@ -512,7 +527,7 @@ bool PresetBrowser::matches (const Preset& p, const juce::StringArray& words, in
     for (auto& w : words)
     {
         if (w.isEmpty()) continue;
-        if (p.name.containsIgnoreCase (w) || p.category.containsIgnoreCase (w) || p.description.containsIgnoreCase (w)
+        if (SoundPack::labelFor (p.pack).containsIgnoreCase (w) || p.name.containsIgnoreCase (w) || p.category.containsIgnoreCase (w) || p.description.containsIgnoreCase (w)
             || juce::String (planetInfo (juce::jlimit (0, kNumPlanets - 1, p.planet)).name).containsIgnoreCase (w))
             continue;
         return false;
@@ -526,6 +541,9 @@ void PresetBrowser::reload()
     deleteRow = -1;
     favorites->syncFromDisk();
     user = PresetLibrary::loadUserPresets();
+    packs = PresetLibrary::packs (PresetLibrary::packFolder());
+    rebuildBanks();
+    updateCollectionBar();
     filter();
     selectCurrent();
 }
@@ -545,6 +563,12 @@ void PresetBrowser::filter()
 
     counts.fill (0);
     shown.clear();
+    for (auto& b : banks) b.count = 0;
+    const auto count = [this] (Bank which, const juce::String& pack = {})
+    {
+        for (auto& b : banks)
+            if (b.bank == which && b.pack == pack) ++b.count;
+    };
     const auto consider = [&] (const Preset& p, int factoryIndex)
     {
         if (! matches (p, words, world)) return;
@@ -552,22 +576,38 @@ void PresetBrowser::filter()
         e.p = &p;
         e.factoryIndex = factoryIndex;
         e.key = PresetLibrary::keyFor (p);
-        const int ci = cats.indexOf (p.category);
         const bool fav = favorites->isFavorite (e.key);
+        const Bank home = factoryIndex >= 0 ? Bank::planets : p.pack.isNotEmpty() ? Bank::pack : Bank::user;
+        count (Bank::all);
+        count (home, p.pack);
+        if (fav) count (Bank::favorites);
+        if (! (bank == Bank::all || (bank == Bank::favorites && fav) || (bank == home && (bank != Bank::pack || p.pack == bankPack))))
+            return;
+
+        const int ci = cats.indexOf (p.category);
         ++counts[tabAll];
         if (ci >= 0) ++counts[(size_t) (1 + ci)];
-        if (fav) ++counts[tabFavorites];
-        if (factoryIndex < 0) ++counts[tabUser];
-
-        bool show;
-        if (tab == tabAll) show = true;
-        else if (tab == tabFavorites) show = fav;
-        else if (tab == tabUser) show = factoryIndex < 0;
-        else show = ci == tab - 1;
-        if (show) shown.push_back (std::move (e));
+        if (tab == tabAll || ci == tab - 1) shown.push_back (std::move (e));
     };
     for (size_t i = 0; i < f.size(); ++i) consider (f[i], (int) i);
     for (auto& u : user) consider (u, -1);
+    for (auto& pack : packs)
+        for (auto& p : pack->sounds) consider (p, -1);
+    if (const int sort = sortBox.getSelectedId(); sort > 1)
+    {
+        std::stable_sort (shown.begin(), shown.end(), [sort] (const Entry& a, const Entry& b)
+        {
+            if (sort == 3 && a.p->category != b.p->category) return a.p->category < b.p->category;
+            if (sort == 4 && a.p->planet != b.p->planet)
+            {
+                auto worldName = [] (int i) { return juce::String (planetInfo (juce::jlimit (0, kNumPlanets - 1, i)).name); };
+                return worldName (a.p->planet).compareIgnoreCase (worldName (b.p->planet)) < 0;
+            }
+            return a.p->name.compareNatural (b.p->name) < 0;
+        });
+    }
+    createBtn.setEnabled (! shown.empty());
+    layoutBanks();
     seenFavVersion = favorites->version();
 
     ignoreSelection = true;
@@ -579,16 +619,140 @@ void PresetBrowser::filter()
     repaint();
 }
 
-void PresetBrowser::selectCurrent()
+int PresetBrowser::currentRow() const
 {
     for (size_t i = 0; i < shown.size(); ++i)
-        if (isCurrent (shown[i]))
-        {
-            ignoreSelection = true;
-            list.selectRow ((int) i, false, true);
-            ignoreSelection = false;
-            return;
-        }
+        if (isCurrent (shown[i])) return (int) i;
+    return -1;
+}
+
+void PresetBrowser::selectCurrent()
+{
+    const int row = currentRow();
+    if (row < 0) return;
+    ignoreSelection = true;
+    list.selectRow (row, false, true);
+    ignoreSelection = false;
+}
+
+// --------------------------------------------------------------------------------------------
+void PresetBrowser::rebuildBanks()
+{
+    std::vector<BankButton> next;
+    const auto add = [&] (Bank which, const juce::String& label, const juce::String& pack = {})
+    {
+        BankButton b;
+        b.bank = which;
+        b.pack = pack;
+        b.label = label;
+        b.button = std::make_unique<juce::TextButton>();
+        setButtonStyle (*b.button, ButtonStyle::segment);
+        b.button->getProperties().set ("asWritten", true);
+        b.button->onClick = [this, which, pack] { setBank (which, pack); };
+        addChildComponent (*b.button);
+        next.push_back (std::move (b));
+    };
+    add (Bank::all, "All");
+    add (Bank::planets, "Planets");
+    for (auto& p : packs) add (Bank::pack, p->label(), p->name);
+    add (Bank::favorites, "Favorites");
+    add (Bank::user, "User");
+    banks = std::move (next);
+    if (bank == Bank::pack && std::none_of (packs.begin(), packs.end(), [this] (auto& p) { return p->name == bankPack; }))
+    {
+        bank = Bank::planets;
+        bankPack.clear();
+    }
+}
+
+/** Banks from the left, favorites and your own sounds on the right. Packs that do not fit go under More. */
+void PresetBrowser::layoutBanks()
+{
+    if (banks.empty() || bankArea.isEmpty()) return;
+    auto r = bankArea;
+    const auto place = [&] (BankButton& b, bool fromRight, int reserve)
+    {
+        const auto text = b.label + "   " + juce::String (b.count);
+        const int w = (int) std::ceil (textWidth (Fonts::ui (16.0f, true), text)) + 30;
+        const bool fits = r.getWidth() - reserve >= w;
+        if (b.button->getButtonText() != text) b.button->setButtonText (text);
+        b.button->setToggleState (b.bank == bank && b.pack == bankPack, juce::dontSendNotification);
+        b.button->setVisible (fits);
+        if (! fits) return false;
+        b.button->setBounds (fromRight ? r.removeFromRight (w) : r.removeFromLeft (w));
+        if (fromRight) r.removeFromRight (4);
+        else r.removeFromLeft (4);
+        return true;
+    };
+    for (auto it = banks.rbegin(); it != banks.rend(); ++it)
+        if (it->bank == Bank::favorites || it->bank == Bank::user) place (*it, true, 0);
+    r.removeFromRight (18);
+    bool all = true, hiddenIsShown = false;
+    for (auto& b : banks)
+    {
+        if (b.bank == Bank::favorites || b.bank == Bank::user) continue;
+        if (! all) b.button->setVisible (false);
+        else all = place (b, false, &b == &banks[banks.size() - 3] ? 0 : 84);
+        if (! all && b.bank == bank && b.pack == bankPack) hiddenIsShown = true;
+    }
+    morePacks.setVisible (! all);
+    morePacks.setToggleState (hiddenIsShown, juce::dontSendNotification);
+    if (! all) morePacks.setBounds (r.removeFromLeft (80));
+}
+
+void PresetBrowser::showMorePacks()
+{
+    juce::PopupMenu m;
+    for (size_t i = 0; i < banks.size(); ++i)
+        if (banks[i].bank == Bank::pack && ! banks[i].button->isVisible())
+            m.addItem ((int) i + 1, banks[i].label + "   " + juce::String (banks[i].count), true, banks[i].pack == bankPack && bank == Bank::pack);
+    juce::Component::SafePointer<PresetBrowser> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&morePacks), [safe] (int r)
+    {
+        if (safe != nullptr && r > 0 && r <= (int) safe->banks.size())
+            safe->setBank (Bank::pack, safe->banks[(size_t) r - 1].pack);
+    });
+}
+
+void PresetBrowser::setBank (Bank which, const juce::String& packName)
+{
+    const auto name = which == Bank::pack ? packName : juce::String();
+    if (which == bank && name == bankPack) { layoutBanks(); return; }
+    bank = which;
+    bankPack = name;
+    updateCollectionBar();
+    filter();
+    if (tab != tabAll && shown.empty()) { tab = tabAll; filter(); }
+    list.scrollToEnsureRowIsOnscreen (0);
+    selectCurrent();
+}
+
+void PresetBrowser::showBankOfCurrent()
+{
+    bank = Bank::planets;
+    bankPack.clear();
+    if (proc.currentPackKey.isNotEmpty())
+    {
+        for (auto& p : packs)
+            if (proc.currentPackKey.startsWith ("pack:" + p->name + ":")) { bank = Bank::pack; bankPack = p->name; }
+    }
+    else if (proc.currentFactoryIndex < 0
+             && std::any_of (user.begin(), user.end(), [this] (auto& p) { return p.name == proc.currentPresetName; }))
+        bank = Bank::user;
+    tab = tabAll;
+    search.setText ({}, false);
+    worldBox.setSelectedId (1, juce::dontSendNotification);
+    updateCollectionBar();
+    filter();
+    selectCurrent();
+}
+
+void PresetBrowser::step (int delta)
+{
+    if (currentRow() < 0) showBankOfCurrent();
+    if (shown.empty()) return;
+    const int n = (int) shown.size(), at = currentRow();
+    load (at < 0 ? (delta > 0 ? 0 : n - 1) : ((at + delta) % n + n) % n);
 }
 
 void PresetBrowser::setTab (int t)
@@ -596,6 +760,7 @@ void PresetBrowser::setTab (int t)
     t = juce::jlimit (0, kNumTabs - 1, t);
     if (t == tab) return;
     tab = t;
+    updateCollectionBar();
     filter();
     list.scrollToEnsureRowIsOnscreen (0);
     selectCurrent();
@@ -711,16 +876,8 @@ void PresetBrowser::refresh()
     }
     if (favorites->version() != seenFavVersion)
     {
-        if (tab == tabFavorites) { filter(); selectCurrent(); }
-        else
-        {
-            int n = 0;
-            for (auto& e : shown) n += favorites->isFavorite (e.key) ? 1 : 0;
-            if (tab == tabAll) counts[tabFavorites] = n;
-            seenFavVersion = favorites->version();
-            list.repaint();
-            tabBar->repaint();
-        }
+        filter();
+        selectCurrent();
     }
 
     // hover audition: render shortly after the mouse arrives, play once it has rested
@@ -784,16 +941,17 @@ void PresetBrowser::toggleFavorite (int row)
     if (e == nullptr) return;
     const bool on = ! favorites->isFavorite (e->key);
     favorites->setFavorite (e->key, on);
-    if (tab == tabFavorites)
+    if (bank == Bank::favorites)
     {
         filter();
         selectCurrent();
         return;
     }
-    counts[tabFavorites] = juce::jmax (0, counts[tabFavorites] + (on ? 1 : -1));
+    for (auto& b : banks)
+        if (b.bank == Bank::favorites) b.count = juce::jmax (0, b.count + (on ? 1 : -1));
+    layoutBanks();
     seenFavVersion = favorites->version();
     repaintRow (row);
-    tabBar->repaint();
 }
 
 void PresetBrowser::showRowMenu (int row)
@@ -804,7 +962,7 @@ void PresetBrowser::showRowMenu (int row)
     juce::PopupMenu m;
     m.addItem (1, "Load");
     m.addItem (2, isFavorite (row) ? "Remove from favorites" : "Add to favorites");
-    if (e->factoryIndex < 0)
+    if (e->p->editable())
     {
         m.addSeparator();
         m.addItem (3, "Rename");
@@ -836,7 +994,7 @@ void PresetBrowser::showRowMenu (int row)
 void PresetBrowser::beginRename (int row)
 {
     const auto* e = entry (row);
-    if (e == nullptr || e->factoryIndex >= 0) return;
+    if (e == nullptr || ! e->p->editable()) return;
     stopPreview();
     deleteRow = -1;
     list.scrollToEnsureRowIsOnscreen (row);
@@ -897,7 +1055,7 @@ void PresetBrowser::commitRename()
 void PresetBrowser::askDelete (int row)
 {
     const auto* e = entry (row);
-    if (e == nullptr || e->factoryIndex >= 0) return;
+    if (e == nullptr || ! e->p->editable()) return;
     stopPreview();
     const int prev = deleteRow;
     deleteRow = row;
@@ -909,7 +1067,7 @@ void PresetBrowser::confirmDelete (int row)
 {
     const auto* e = entry (row);
     deleteRow = -1;
-    if (e == nullptr || e->factoryIndex >= 0) return;
+    if (e == nullptr || ! e->p->editable()) return;
     const Preset doomed = *e->p;
     const auto key = e->key;
     if (PresetLibrary::deleteUserPreset (doomed))
@@ -933,6 +1091,7 @@ void PresetBrowser::showSaveRow (bool show)
     for (auto* c : std::initializer_list<juce::Component*> { &saveName, &saveCategory, &saveOk, &saveCancel })
         c->setVisible (show);
     saveBtn.setToggleState (show, juce::dontSendNotification);
+    updateCollectionBar();
     if (show)
     {
         stopPreview();
@@ -973,14 +1132,42 @@ void PresetBrowser::confirmSave()
         setStatus (err);
         return;
     }
+    proc.currentPackKey.clear();
     proc.currentPresetName = name;
     proc.currentPresetCategory = cat;
     proc.currentFactoryIndex = -1;
     showSaveRow (false);
     setStatus ("Saved " + quoted (name));
-    tab = tabUser;
+    tab = tabAll;
+    bank = Bank::user;
+    bankPack.clear();
     reload();
     if (auto* top = getTopLevelComponent()) top->repaint();
+}
+
+void PresetBrowser::updateCollectionBar()
+{
+    packName.setVisible (! saving && canMakePack());
+    createBtn.setVisible (! saving && canMakePack());
+    folderBtn.setTooltip (bank == Bank::pack || bank == Bank::favorites ? "Open the folder that holds your packs" : "Open the folder that holds your presets");
+    resized();
+}
+
+void PresetBrowser::createPack()
+{
+    if (! canMakePack() || saving) return;
+    std::vector<const Preset*> sounds;
+    for (auto& e : shown) sounds.push_back (e.p);
+    const auto name = packName.getText().trim();
+    auto result = PresetLibrary::createPack (PresetLibrary::packFolder(), name, sounds);
+    if (result.failed()) { setStatus (result.getErrorMessage()); return; }
+    packName.clear();
+    search.setText ({}, false);
+    worldBox.setSelectedId (1, juce::dontSendNotification);
+    tab = tabAll;
+    reload();
+    setBank (Bank::pack, name);
+    setStatus ("Pack created");
 }
 
 void PresetBrowser::setStatus (const juce::String& s)
@@ -1114,6 +1301,11 @@ void PresetBrowser::paintLens (juce::Graphics& g)
     g.drawText (e->p->category + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + planetInfo (planet).name,
                 r.removeFromTop (20), juce::Justification::centredLeft, true);
     r.removeFromTop (8);
+    if (e->p->pack.isNotEmpty())
+    {
+        g.setColour (t.accent);
+        g.drawText (SoundPack::labelFor (e->p->pack), r.removeFromTop (22), juce::Justification::centredLeft, true);
+    }
     if (e->p->description.isNotEmpty())
     {
         g.setFont (Fonts::regular (16.0f));
@@ -1161,8 +1353,22 @@ void PresetBrowser::resized()
     head.removeFromRight (8);
     search.setBounds (head.removeFromRight (250).reduced (0, 3));
 
-    r.removeFromTop (8);
-    tabBar->setBounds (r.removeFromTop (36));
+    r.removeFromTop (12);
+    bankArea = r.removeFromTop (34);
+    layoutBanks();
+    r.removeFromTop (6);
+    auto tabs = r.removeFromTop (36);
+    sortBox.setBounds (tabs.removeFromRight (170).withTrimmedBottom (6));
+    tabs.removeFromRight (14);
+    tabBar->setBounds (tabs);
+    if (packName.isVisible())
+    {
+        r.removeFromTop (10);
+        auto bar = r.removeFromTop (30);
+        packName.setBounds (bar.removeFromLeft (300));
+        bar.removeFromLeft (8);
+        createBtn.setBounds (bar.removeFromLeft (132));
+    }
     if (saving)
     {
         r.removeFromTop (10);
@@ -1225,8 +1431,9 @@ void PresetBrowser::paint (juce::Graphics& g)
         juce::String msg;
         if (search.getText().trim().isNotEmpty() || worldBox.getSelectedId() > 1)
             msg = "Nothing matches. Try fewer words or all worlds.";
-        else if (tab == tabFavorites) msg = "Star a preset and it waits for you here.";
-        else if (tab == tabUser) msg = "Sounds you save with Save appear here.";
+        else if (tab != tabAll) msg = "No presets in this category yet.";
+        else if (bank == Bank::favorites) msg = "Star a preset and it waits for you here.";
+        else if (bank == Bank::user) msg = "Sounds you save with Save appear here.";
         else msg = "No presets in this category yet.";
         g.setColour (wellDim());
         g.setFont (Fonts::ui (16.0f));

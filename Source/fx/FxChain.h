@@ -36,7 +36,9 @@ public:
 
     void prepare (float sampleRate, int maxBlock);
     void reset();
-    void process (float* L, float* R, int n, const ParamView& pv, const FxContext& ctx) noexcept;
+    /** Runs the main chain in place. Chains A and B (when given) run first and are added to its input. */
+    void process (float* L, float* R, int n, const ParamView& pv, const FxContext& ctx,
+                  float (*sends)[2][kBlock] = nullptr) noexcept;
 
     std::array<int, kNumFx> getOrder() const noexcept;
     void setOrder (const std::array<int, kNumFx>& o) noexcept;
@@ -54,7 +56,7 @@ private:
     std::array<std::atomic<int>, kNumFx> order;
     std::array<bool, kNumFx> wasOn {};
     float sr = 48000.0f;
-    float dcX[2] {}, dcY[2] {}, dcR = 0.9992f;   // DC blocker on the chain input
+    float dcX[3][2] {}, dcY[3][2] {}, dcR = 0.9992f;   // DC blocker on each chain input
 };
 
 } // namespace planets

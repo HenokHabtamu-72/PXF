@@ -18,8 +18,6 @@ PlanetsProcessor::PlanetsProcessor()
     }
 }
 
-PlanetsProcessor::~PlanetsProcessor() = default;
-
 bool PlanetsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
@@ -91,8 +89,10 @@ juce::ValueTree PlanetsProcessor::extraState() const
     juce::ValueTree m ("MACRONAMES");
     for (int i = 0; i < kNumMacros; ++i) m.setProperty ("m" + juce::String (i + 1), getMacroName (i), nullptr);
     x.appendChild (m, nullptr);
+    x.appendChild (lab.toTree(), nullptr);
     x.setProperty ("fxorder", engine.fx.orderToString(), nullptr);
     x.setProperty ("motion", engine.modx.motion.toString(), nullptr);
+    if (currentPackKey.isNotEmpty()) x.setProperty ("packKey", currentPackKey, nullptr);
     x.setProperty ("preset", currentPresetName, nullptr);
     x.setProperty ("category", currentPresetCategory, nullptr);
     x.setProperty ("factoryIndex", currentFactoryIndex, nullptr);
@@ -116,6 +116,7 @@ void PlanetsProcessor::loadExtraState (const juce::ValueTree& x)
     auto m = x.getChildWithName ("MACRONAMES");
     for (int i = 0; i < kNumMacros; ++i)
         setMacroName (i, m.getProperty ("m" + juce::String (i + 1), "Macro " + juce::String (i + 1)).toString());
+    lab.fromTree (x.getChildWithName ("LAB"));
     engine.fx.orderFromString (x.getProperty ("fxorder").toString());
     engine.modx.motion.fromString (x.getProperty ("motion").toString());
     currentPresetName = x.getProperty ("preset", "Init").toString();
@@ -162,6 +163,7 @@ void PlanetsProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (ex.isValid()) params.removeChild (ex, nullptr);
     apvts.replaceState (params);
     loadExtraState (extra);
+    currentPackKey = extra["packKey"].toString();
     engine.ensureResources();
     presetVersion.fetch_add (1);
 }
@@ -170,6 +172,7 @@ void PlanetsProcessor::setStateInformation (const void* data, int sizeInBytes)
 void PlanetsProcessor::applyPreset (const Preset& p)
 {
     const auto& reg = ParamRegistry::get();
+    currentPackKey = p.pack.isEmpty() ? juce::String() : PresetLibrary::keyFor (p);
     const auto target = resolvePresetValues (p);
     for (int i = 0; i < reg.size(); ++i)
     {
@@ -183,6 +186,13 @@ void PlanetsProcessor::applyPreset (const Preset& p)
 
     for (int i = 0; i < 8; ++i)
         if (p.tablePaths[(size_t) i].isNotEmpty()) engine.imports.load (i, p.tablePaths[(size_t) i], true);
+    for (int o = 0; o < kNumOsc; ++o)
+    {
+        const auto& path = p.samplePaths[(size_t) o];
+        if (path.isEmpty() || path == engine.getUserSamplePath (o)) continue;
+        juce::String error;
+        if (auto s = GrainSourceBank::loadFile (juce::File (path), error)) engine.setUserSample (o, std::move (s), path);
+    }
     applyPresetEngineState (p, engine);
 
     for (int i = 0; i < kNumMacros; ++i)
@@ -204,6 +214,7 @@ Preset PlanetsProcessor::captureState (const juce::String& name, const juce::Str
     p.category = category;
     p.planet = planetIndex.load();
     for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = engine.imports.pathFor (i);
+    for (int o = 0; o < kNumOsc; ++o) p.samplePaths[(size_t) o] = engine.getUserSamplePath (o);
     for (int i = 0; i < reg.size(); ++i)
     {
         const auto& d = reg.def (i);

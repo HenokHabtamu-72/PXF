@@ -86,13 +86,45 @@ struct GlobalIdx
 enum FxType
 {
     fxDrive = 0, fxRings, fxFilter, fxChorus, fxFlanger, fxPhaser, fxDimension, fxDelay, fxRedshift,
-    fxNebula, fxAtmos, fxComp, fxOtt, fxEq, fxLofi, fxShift, fxGate, fxUtility, kNumFx
+    fxNebula, fxAtmos, fxComp, fxOtt, fxEq, fxLofi, fxShift, fxGate, fxUtility,
+    // second, third, and fourth copies of an effect, and the tone shaper (always appended)
+    fxDrive2, fxDrive3, fxDrive4, fxEq2, fxEq3, fxEq4, fxFilter2, fxFilter3, fxFilter4, fxOtt2, fxOtt3, fxComp2,
+    fxDelay2, fxAtmos2, fxUtility2, fxUtility3, fxChorus2, fxPhaser2, fxFlanger2, fxShift2, fxDimension2, fxTone,
+    fxDrive5, fxDrive6, fxEq5, fxEq6, fxEq7, fxEq8, fxFilter5, fxFilter6,
+    fxOtt4, fxOtt5, fxComp3, fxDelay3, fxUtility4, fxUtility5, fxUtility6, fxUtility7,
+    kNumFx
+};
+
+constexpr int kNumFxFirst = fxUtility + 1;   // the effects every chain shows
+
+/** The kind of effect a slot runs: copies share the code and the controls of the first one. */
+inline int fxBase (int unit) noexcept
+{
+    static constexpr int base[] = { fxDrive, fxDrive, fxDrive, fxEq, fxEq, fxEq, fxFilter, fxFilter, fxFilter, fxOtt, fxOtt, fxComp,
+                                    fxDelay, fxAtmos, fxUtility, fxUtility, fxChorus, fxPhaser, fxFlanger, fxShift, fxDimension, fxTone,
+                                    fxDrive, fxDrive, fxEq, fxEq, fxEq, fxEq, fxFilter, fxFilter, fxOtt, fxOtt, fxComp, fxDelay, fxUtility, fxUtility, fxUtility, fxUtility };
+    return unit < kNumFxFirst ? unit : base[unit - kNumFxFirst];
+}
+
+/** Voice-level destinations, sample playback, and other additions (registered after everything else). */
+struct VoiceIdx
+{
+    int amp = -1, pan = -1, pitch = -1, velLinear = -1;
+    std::array<int, kNumEnvs> envExp {};
+    std::array<int, kNumFilters> filtShift {};
+    std::array<int, kNumOsc> warpSrc2 {}, smpStart {}, smpEnd {}, smpLoop {}, smpLoopStart {}, smpLoopEnd {}, smpFade {},
+                             smpRoot {}, smpTrack {}, smpReverse {}, smpSlice {}, keyLo {}, keyHi {}, smpZone {}, grPlay {}, octStep {}, semiStep {};
+    int subCoarse = -1, oscFine = -1;
+    std::array<int, kNumLfos> lfoSpeed {};
+    // where each sound source goes: Osc A-D, Sub, Noise, Filter 1-3
+    std::array<int, 9> main {}, sendA {}, sendB {};
+    std::array<int, 6> split {};
 };
 
 struct FxIdx
 {
-    int on = -1, mix = -1;
-    std::array<int, 12> p {};   // effect-specific, see Params.cpp for the order of each
+    int on = -1, mix = -1, chain = -1;
+    std::array<int, 16> p {};   // effect-specific, see Params.cpp for the order of each
     int numP = 0;
 };
 
@@ -114,6 +146,8 @@ struct ParamIndices
     SpectralParamIdx spec {};      // SpectralParams.h
 
     ModulationParamIdx modx {};    // ModulationParams.h
+
+    VoiceIdx vx {};
 };
 
 class ParamRegistry
@@ -129,6 +163,8 @@ public:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout() const;
 
     static const juce::StringArray& fxNames();
+    /** What the parameter names of an effect start with, including the space. */
+    static juce::String fxPrefix (int fx);
     static const juce::StringArray& fxIds();
     static const juce::StringArray& modSourceNames();
     static const juce::StringArray& modSourceShortNames();
@@ -153,6 +189,8 @@ enum ModSrc
     msVelocity, msNote, msModWheel, msPitchBend, msAftertouch, msRandom, msGate, msConst,
     // ModulationEngine.h: recorded motion, the gravity pair, follower, note interval, playing energy
     msMotion1, msMotion2, msChaosX, msChaosY, msFollow, msInterval, msEnergy,
+    // the sound itself, at audio speed: the raw wave of each generator (before its level) and the filter outputs
+    msAudioA, msAudioB, msAudioC, msAudioD, msAudioSub, msAudioNoise, msAudioFilt1, msAudioFilt2,
     kNumModSrc
 };
 
@@ -181,9 +219,23 @@ namespace Choices
 enum WarpMode
 {
     wOff = 0, wSync, wSyncWin, wBendPlus, wBendMinus, wPwm, wAsym, wPd, wMirror, wSqueeze,
-    wFlip, wQuantize, wFold, wDrive, wRectify, wFm, wAm, wRm, kNumWarps
+    wFlip, wQuantize, wFold, wDrive, wRectify, wFm, wAm, wRm,
+    wLowPass, wHighPass, wBend, wBendOut, wBendIn, wSkew, wSkewPlus, wSkewMinus, wPulseWidth, wHardSync, wFlipPoint, wOddEven, wSteps,
+    wShaper,                                   // the 14 curves of Shapers.h, in order
+    wFreqMod = wShaper + 14, wPhaseMod, wSelfMod, wAmpMod, wMirrorSweep, kNumWarps
 };
 
-enum EngineMode { engWavetable = 0, engAnalog, engFm, engAdditive, engGranular, engModal, engChaos, engSpectral, kNumEngines };
+/** Warps that still change the sound when their amount is zero (filters and two-sided controls). */
+inline bool warpActsAtZero (int w) noexcept
+{
+    if (w >= wShaper && w < wFreqMod)   // some curves bend the wave even at their lowest amount
+        return w == wShaper || (w >= wShaper + 4 && w <= wShaper + 10);
+    return w == wLowPass || w == wHighPass || w == wBend || w == wSkew || w == wOddEven;
+}
+
+// the value comes back from its normalised form a hair off; untouched must mean exactly the synced speed
+inline double syncSpeed (float v) noexcept { return std::abs (v - 1.0f) < 1.0e-4f ? 1.0 : (double) std::max (0.1f, v); }
+
+enum EngineMode { engWavetable = 0, engAnalog, engFm, engAdditive, engGranular, engModal, engChaos, engSpectral, engSample, kNumEngines };
 
 } // namespace planets

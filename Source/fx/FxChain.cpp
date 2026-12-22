@@ -1,6 +1,7 @@
 #include "FxChain.h"
 #include "../engine/Filters.h"
 #include "../engine/Oscillator.h"
+#include "../engine/Shapers.h"
 
 namespace planets
 {
@@ -120,6 +121,21 @@ namespace
             setCoefs (A * ((A + 1) + (A - 1) * cw + sa), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sa),
                       (A + 1) - (A - 1) * cw + sa, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sa);
         }
+        void shelf (float hz, float db, float q, bool high, float sr) noexcept
+        {
+            const double A = std::pow (10.0, db / 40.0), w = 2.0 * 3.14159265358979 * hz / sr;
+            const double cw = high ? -std::cos (w) : std::cos (w), s = high ? -1.0 : 1.0;
+            const double sa = 2.0 * std::sqrt (A) * std::sin (w) / (2.0 * std::max (0.05f, q));
+            setCoefs (A * ((A + 1) - (A - 1) * cw + sa), s * 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sa),
+                      (A + 1) + (A - 1) * cw + sa, s * -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sa);
+        }
+        /** Second-order cut: a low cut, or with highCut a high cut. */
+        void cut (float hz, float q, bool highCut, float sr) noexcept
+        {
+            const double w = 2.0 * 3.14159265358979 * hz / sr, cw = std::cos (w), al = std::sin (w) / (2.0 * std::max (0.05f, q));
+            const double b = highCut ? (1 - cw) : (1 + cw);
+            setCoefs (b / 2, highCut ? b : -b, b / 2, 1 + al, -2 * cw, 1 - al);
+        }
         void peak (float hz, float db, float q, float sr) noexcept
         {
             const double A = std::pow (10.0, db / 40.0), w = 2.0 * 3.14159265358979 * hz / sr;
@@ -154,6 +170,9 @@ namespace
             const float dcR = 1.0f - kTwoPi * 10.0f / sr;
             const float levels = std::exp2 (16.0f - amt * 14.0f);
             const float dsRatio = 1.0f + amt * amt * 48.0f;
+            Shaper shaper;
+            const bool curve = type >= 12;
+            if (curve) shaper.setup (type - 12, amt);
 
             for (int c = 0; c < 2; ++c)
             {
@@ -163,7 +182,8 @@ namespace
                     const float dry = x[i];
                     const float s = dry * pre + bias;
                     float y;
-                    switch (type)
+                    if (curve) y = shaper.tick (dry + bias);
+                    else switch (type)
                     {
                         case 0:  y = fastTanh (s + 0.25f * s * s * (s > 0.0f ? 0.3f : 1.0f)) * comp; break;
                         case 1:  y = fastTanh (s) * comp; break;
@@ -293,7 +313,7 @@ namespace
             float dryL[kBlock], dryR[kBlock];
             std::copy (L, L + n, dryL);
             std::copy (R, R + n, dryR);
-            const float fc = clampf (p[1], 16.0f, sr * 0.49f);
+            const float fc = clampf (p[5] != 0.0f ? p[1] * std::exp2 (p[5] / 12.0f) : p[1], 16.0f, sr * 0.49f);
             const float start = last > 0.0f ? last : fc;
             last = fc;
             f.process ((int) std::lround (p[0]), L, R, n, start, fc, p[2], p[3], p[4], 0.0f);
@@ -322,6 +342,38 @@ namespace
             const float fb = p[3];
             const float width = p[4];
             float wl[kBlock], wr[kBlock];
+            if (const int voices = (int) std::lround (p[5]); voices > 0)
+            {
+                // a small ensemble: every voice drifts up and down on its own, at full level
+                static constexpr float start[8] { 0.0f, 0.43f, 0.13f, 0.71f, 0.29f, 0.88f, 0.57f, 0.06f };
+                const float closest = base - 0.001f * sr;
+                const float reach = std::min (p[1] * 0.0168f * sr, (float) dl[0].size() - 0.045f * sr);
+                for (int i = 0; i < n; ++i)
+                {
+                    for (int v = 0; v < voices; ++v)
+                    {
+                        vph[v] += inc * (1.0f + 0.09f * (float) v);
+                        if (vph[v] >= 1.0f) vph[v] -= 1.0f;
+                    }
+                    dl[0].push (L[i] + fbL * fb);
+                    dl[1].push (R[i] + fbR * fb);
+                    float sum[2] {};
+                    for (int v = 0; v < voices; ++v)
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            const float t = vph[v] + start[v] + 0.37f * width * (float) c;
+                            const float tri = std::abs (2.0f * (t - std::floor (t)) - 1.0f);
+                            sum[c] += dl[c].read (std::max (1.0f, closest + reach * tri));
+                        }
+                    fbL = sum[0] / (float) voices;
+                    fbR = sum[1] / (float) voices;
+                    wl[i] = 0.8f * sum[0] + 0.25f * L[i];
+                    wr[i] = 0.8f * sum[1] + 0.25f * R[i];
+                }
+                mixInto (L, wl, n, mix);
+                mixInto (R, wr, n, mix);
+                return;
+            }
             for (int i = 0; i < n; ++i)
             {
                 ph += inc;
@@ -341,6 +393,7 @@ namespace
     private:
         DelayBuf dl[2];
         float sr = 48000.0f, ph = 0.0f, fbL = 0.0f, fbR = 0.0f;
+        float vph[8] {};
     };
 
     // ========================================================================================
@@ -488,6 +541,8 @@ namespace
             const float lpA = onePoleCoef (p[5], sr), hpA = onePoleCoef (p[6], sr);
             const float wow = p[7] + (mode == 2 ? 0.25f : 0.0f);
             const float wowDepth = wow * 0.004f * sr;
+            const float whole = p[8] > 0.5f ? (p[5] + p[6]) / p[5] : 1.0f; // the band between the two cuts at full level
+            const float ratio = p[9], longest = (float) dl[1].size() - 0.01f * sr;
             float wl[kBlock], wr[kBlock];
             for (int i = 0; i < n; ++i)
             {
@@ -497,22 +552,23 @@ namespace
                 fph += 6.3f / sr;
                 if (fph >= 1.0f) fph -= 1.0f;
                 const float mod = wowDepth * (0.5f + 0.5f * fsin (wph)) + wowDepth * 0.08f * fsin (fph);
-                const float dL = cur + mod, dR = cur + mod * 0.9f + (mode == 0 ? 0.0f : 0.0f);
+                const float dL = cur + mod, dR = std::min (cur * ratio, longest) + mod * 0.9f;
                 float yl = dl[0].read (dL), yr = dl[1].read (dR);
                 // feedback filtering
                 for (int c = 0; c < 2; ++c)
                 {
                     float& y = c == 0 ? yl : yr;
+                    if (mode == 4 && c == 1) break; // the bounce back is coloured once per round trip
                     lp[c] += lpA * (y - lp[c]);
                     hp[c] += hpA * (lp[c] - hp[c]);
-                    y = lp[c] - hp[c];
+                    y = (lp[c] - hp[c]) * whole;
                     if (mode == 2) y = fastTanh (y * 1.2f) * 0.85f;
                 }
-                if (mode == 1)
+                if (mode == 1 || mode == 4)
                 {
                     const float in = 0.5f * (L[i] + R[i]);
                     dl[0].push (in + yr * fb);
-                    dl[1].push (yl * fb);
+                    dl[1].push (mode == 4 ? yl : yl * fb);
                 }
                 else
                 {
@@ -522,10 +578,12 @@ namespace
                 wl[i] = yl;
                 wr[i] = yr;
             }
+            const float dry = mode == 3 ? std::sqrt (1.0f - clamp01 (mix)) : p[8] > 0.5f ? 1.0f - mix * mix : 1.0f - 0.5f * mix;
+            const float wet = mode == 3 ? std::sqrt (clamp01 (mix)) : mix;
             for (int i = 0; i < n; ++i)
             {
-                L[i] = L[i] * (1.0f - 0.5f * mix) + wl[i] * mix;
-                R[i] = R[i] * (1.0f - 0.5f * mix) + wr[i] * mix;
+                L[i] = L[i] * dry + wl[i] * wet;
+                R[i] = R[i] * dry + wr[i] * wet;
             }
         }
     private:
@@ -796,10 +854,11 @@ namespace
                 wl[i] = m + sd;
                 wr[i] = m - sd;
             }
+            const float dry = p[8] > 0.5f ? 1.0f - mix * mix : 1.0f - 0.5f * mix;
             for (int i = 0; i < n; ++i)
             {
-                L[i] = L[i] * (1.0f - 0.5f * mix) + wl[i] * mix;
-                R[i] = R[i] * (1.0f - 0.5f * mix) + wr[i] * mix;
+                L[i] = L[i] * dry + wl[i] * mix;
+                R[i] = R[i] * dry + wr[i] * mix;
             }
         }
     private:
@@ -848,12 +907,13 @@ namespace
         {
             sr = s;
             for (int c = 0; c < 2; ++c) { lo[c].set (120.0f, 0.5f, sr); mid[c].set (2500.0f, 0.5f, sr); }
+            for (int c = 0; c < 2; ++c) { splitLow[c].set (130.0f, sr); splitHigh[c].set (2440.0f, sr); }
             reset();
         }
         void reset() override
         {
-            for (int c = 0; c < 2; ++c) { lo[c].reset(); mid[c].reset(); }
-            for (int b = 0; b < 3; ++b) { env[b] = 0.0f; gain[b] = 1.0f; }
+            for (int c = 0; c < 2; ++c) { lo[c].reset(); mid[c].reset(); splitLow[c].reset(); splitHigh[c].reset(); }
+            for (int b = 0; b < 3; ++b) { env[b] = 0.0f; gain[b] = 1.0f; targetGain[b] = 1.0f; }
             ctr = 0;
         }
         void process (float* L, float* R, int n, const float* p, float mix, const FxContext&) noexcept override
@@ -862,6 +922,7 @@ namespace
             const float up = p[1], down = p[2];
             const float bandGain[3] = { dbToGain (p[3]), dbToGain (p[4]), dbToGain (p[5]) };
             const float outG = dbToGain (p[6]);
+            if (p[7] >= 0.5f) { adjustable (L, R, n, p, mix, bandGain, outG); return; }
             const float att = std::exp (-1.0f / (0.003f * time * sr));
             const float rel = std::exp (-1.0f / (0.08f * time * sr));
             const float downRatio = 1.0f + 60.0f * down;
@@ -903,6 +964,76 @@ namespace
             }
         }
     private:
+        /** Fourth-order crossover: the two halves add up to a flat response. */
+        struct Split
+        {
+            float s[8] {}, g = 0, a1 = 0, a2 = 0, a3 = 0;
+            void set (float hz, float rate) noexcept
+            {
+                g = std::tan (kPi * std::min (hz, rate * 0.45f) / rate);
+                a1 = 1.0f / (1.0f + g * (g + 1.41421356f));
+                a2 = g * a1;
+                a3 = g * a2;
+            }
+            void reset() noexcept { for (auto& v : s) v = 0.0f; }
+            inline void step (float* z, float x, float& low, float& high) const noexcept
+            {
+                const float v3 = x - z[1];
+                const float v1 = a1 * z[0] + a2 * v3;
+                const float v2 = z[1] + a2 * z[0] + a3 * v3;
+                z[0] = 2.0f * v1 - z[0];
+                z[1] = 2.0f * v2 - z[1];
+                low = v2;
+                high = x - 1.41421356f * v1 - v2;
+            }
+            inline void tick (float x, float& low, float& high) noexcept
+            {
+                float l, h, unused;
+                step (s, x, l, h);
+                step (s + 2, l, low, unused);
+                step (s + 4, h, unused, high);
+            }
+        };
+
+        /** Own thresholds, release and slopes: everything above the threshold is turned down, everything
+            more than the range below it is turned up. */
+        void adjustable (float* L, float* R, int n, const float* p, float mix, const float* bandGain, float outG) noexcept
+        {
+            const float up = p[1], down = p[2];
+            const float thr[3] = { p[8] + p[9], p[8], p[8] + p[10] };
+            const float att = std::exp (-1.0f / (std::max (0.1f, p[12]) * 0.001f * sr));
+            const float rel = std::exp (-1.0f / (std::max (1.0f, p[13]) * 0.001f * sr));
+            for (int i = 0; i < n; ++i)
+            {
+                float band[3][2];
+                for (int c = 0; c < 2; ++c)
+                {
+                    float rest = 0.0f;
+                    splitLow[c].tick (c == 0 ? L[i] : R[i], band[0][c], rest);
+                    splitHigh[c].tick (rest, band[1][c], band[2][c]);
+                }
+                const bool update = (ctr++ & 7) == 0;
+                float yl = 0.0f, yr = 0.0f;
+                for (int b = 0; b < 3; ++b)
+                {
+                    const float lv = std::max (std::abs (band[b][0]), std::abs (band[b][1]));
+                    env[b] = lv > env[b] ? att * env[b] + (1.0f - att) * lv : rel * env[b] + (1.0f - rel) * lv;
+                    if (update)
+                    {
+                        const float over = gainToDb (env[b] + 1.0e-6f) - thr[b];
+                        const float under = -over - p[11];
+                        targetGain[b] = dbToGain (over > 0.0f ? -over * down : (under > 0.0f ? std::min (36.0f, under * up) : 0.0f));
+                    }
+                    gain[b] += (targetGain[b] - gain[b]) * 0.02f;
+                    yl += band[b][0] * gain[b] * bandGain[b];
+                    yr += band[b][1] * gain[b] * bandGain[b];
+                }
+                L[i] += (yl * outG - L[i]) * mix;
+                R[i] += (yr * outG - R[i]) * mix;
+            }
+        }
+
+        Split splitLow[2], splitHigh[2];
         Svf lo[2], mid[2];
         float env[3] {}, gain[3] { 1, 1, 1 }, targetGain[3] { 1, 1, 1 };
         float sr = 48000.0f;
@@ -914,7 +1045,13 @@ namespace
     {
     public:
         void prepare (float s, int) override { sr = s; reset(); }
-        void reset() override { for (auto& b : bq) b.reset(); for (auto& v : last) v = -999.0f; }
+        void reset() override
+        {
+            for (auto& b : bq) b.reset();
+            for (auto& b : extra) b.reset();
+            for (auto& v : last) v = -999.0f;
+            for (auto& v : lastExtra) v = -999.0f;
+        }
         void process (float* L, float* R, int n, const float* p, float, const FxContext&) noexcept override
         {
             bool changed = false;
@@ -925,16 +1062,37 @@ namespace
                 bq[1].peak (p[2], p[3], p[4], sr);
                 bq[2].highShelf (p[5], p[6], sr);
             }
+            const float wet = p[15];
+            float dryL[kBlock], dryR[kBlock];
+            const bool blend = wet < 0.9999f && n <= kBlock;
+            if (blend) { std::copy (L, L + n, dryL); std::copy (R, R + n, dryR); }
             const bool act[3] = { std::abs (p[1]) > 0.01f, std::abs (p[3]) > 0.01f, std::abs (p[6]) > 0.01f };
             for (int b = 0; b < 3; ++b)
             {
                 if (! act[b]) continue;
                 for (int i = 0; i < n; ++i) { L[i] = bq[b].tick (L[i], 0); R[i] = bq[b].tick (R[i], 1); }
             }
+            for (int b = 0; b < 2; ++b)
+            {
+                const float* q = p + 7 + 4 * b;
+                const int type = (int) std::lround (q[0]);
+                if (type == 0 || (type < 3 && std::abs (q[2]) < 0.01f)) continue;
+                bool moved = false;
+                for (int k = 0; k < 4; ++k) if (q[k] != lastExtra[4 * b + k]) { moved = true; lastExtra[4 * b + k] = q[k]; }
+                if (moved)
+                {
+                    const float hz = std::min (q[1], sr * 0.45f);
+                    if (type == 1)      extra[b].shelf (hz, q[2], q[3], b == 1, sr);
+                    else if (type == 2) extra[b].peak (hz, q[2], q[3], sr);
+                    else                extra[b].cut (hz, q[3], b == 1, sr);
+                }
+                for (int i = 0; i < n; ++i) { L[i] = extra[b].tick (L[i], 0); R[i] = extra[b].tick (R[i], 1); }
+            }
+            if (blend) for (int i = 0; i < n; ++i) { L[i] = dryL[i] + wet * (L[i] - dryL[i]); R[i] = dryR[i] + wet * (R[i] - dryR[i]); }
         }
     private:
-        Biquad bq[3];
-        float last[7] {};
+        Biquad bq[3], extra[2];
+        float last[7] {}, lastExtra[8] {};
         float sr = 48000.0f;
     };
 
@@ -1034,7 +1192,7 @@ namespace
                         delay1[c] = u;
                         const float Q = v;
                         const float co = fsin (phs[c] + 0.25f), si = fsin (phs[c]);
-                        y = mode == 0 ? I * co - Q * si : I * co + Q * si;
+                        y = mode == 0 || (mode == 3 && c == 1) ? I * co - Q * si : I * co + Q * si;
                     }
                     fbv[c] = fastTanh (y);
                     w[c][i] = y;
@@ -1121,7 +1279,7 @@ namespace
             float pl, pr;
             panGains (p[2], pl, pr);
             pl = std::min (1.0f, pl); pr = std::min (1.0f, pr);
-            const float gain = dbToGain (p[3]);
+            const float gain = dbToGain (p[3]) * p[4];
             for (int i = 0; i < n; ++i)
             {
                 float l = L[i], r = R[i];
@@ -1140,6 +1298,38 @@ namespace
         }
     private:
         float sr = 48000.0f, lpL = 0.0f, lpR = 0.0f;
+    };
+
+    // ========================================================================================
+    /** Ten fixed bands, about an octave apart. */
+    class ToneFx : public FxUnit
+    {
+    public:
+        void prepare (float s, int) override { sr = s; for (auto& g : last) g = 1.0e9f; reset(); }
+        void reset() override { for (auto& b : bands) b.reset(); }
+        void process (float* L, float* R, int n, const float* p, float, const FxContext&) noexcept override
+        {
+            static constexpr float hz[10] = { 40, 80, 160, 320, 640, 1280, 2560, 5120, 10240, 16000 };
+            for (int b = 0; b < 10; ++b)
+            {
+                if (std::abs (p[b] - last[b]) > 0.01f)
+                {
+                    last[b] = p[b];
+                    if (b == 0)      bands[b].lowShelf (56.0f, p[b], sr);
+                    else if (b == 9) bands[b].highShelf (std::min (13000.0f, sr * 0.4f), p[b], sr);
+                    else             bands[b].peak (hz[b], p[b], 1.3f, sr);
+                }
+                if (std::abs (p[b]) < 0.05f) continue;
+                for (int i = 0; i < n; ++i)
+                {
+                    L[i] = bands[b].tick (L[i], 0);
+                    R[i] = bands[b].tick (R[i], 1);
+                }
+            }
+        }
+    private:
+        float sr = 48000.0f, last[10] {};
+        Biquad bands[10];
     };
 }
 
@@ -1164,6 +1354,44 @@ FxChain::FxChain()
     units[fxShift] = std::make_unique<ShiftFx>();
     units[fxGate] = std::make_unique<GateFx>();
     units[fxUtility] = std::make_unique<UtilityFx>();
+    units[fxDrive2] = std::make_unique<DriveFx>();
+    units[fxDrive3] = std::make_unique<DriveFx>();
+    units[fxDrive4] = std::make_unique<DriveFx>();
+    units[fxEq2] = std::make_unique<EqFx>();
+    units[fxEq3] = std::make_unique<EqFx>();
+    units[fxEq4] = std::make_unique<EqFx>();
+    units[fxFilter2] = std::make_unique<FilterFx>();
+    units[fxFilter3] = std::make_unique<FilterFx>();
+    units[fxFilter4] = std::make_unique<FilterFx>();
+    units[fxOtt2] = std::make_unique<OttFx>();
+    units[fxOtt3] = std::make_unique<OttFx>();
+    units[fxComp2] = std::make_unique<CompFx>();
+    units[fxDelay2] = std::make_unique<DelayFx>();
+    units[fxAtmos2] = std::make_unique<AtmosFx>();
+    units[fxUtility2] = std::make_unique<UtilityFx>();
+    units[fxUtility3] = std::make_unique<UtilityFx>();
+    units[fxChorus2] = std::make_unique<ChorusFx>();
+    units[fxPhaser2] = std::make_unique<PhaserFx>();
+    units[fxFlanger2] = std::make_unique<FlangerFx>();
+    units[fxShift2] = std::make_unique<ShiftFx>();
+    units[fxDimension2] = std::make_unique<DimensionFx>();
+    units[fxTone] = std::make_unique<ToneFx>();
+    units[fxDrive5] = std::make_unique<DriveFx>();
+    units[fxDrive6] = std::make_unique<DriveFx>();
+    units[fxEq5] = std::make_unique<EqFx>();
+    units[fxEq6] = std::make_unique<EqFx>();
+    units[fxEq7] = std::make_unique<EqFx>();
+    units[fxEq8] = std::make_unique<EqFx>();
+    units[fxFilter5] = std::make_unique<FilterFx>();
+    units[fxFilter6] = std::make_unique<FilterFx>();
+    units[fxOtt4] = std::make_unique<OttFx>();
+    units[fxOtt5] = std::make_unique<OttFx>();
+    units[fxComp3] = std::make_unique<CompFx>();
+    units[fxDelay3] = std::make_unique<DelayFx>();
+    units[fxUtility4] = std::make_unique<UtilityFx>();
+    units[fxUtility5] = std::make_unique<UtilityFx>();
+    units[fxUtility6] = std::make_unique<UtilityFx>();
+    units[fxUtility7] = std::make_unique<UtilityFx>();
     setOrder (defaultOrder());
     for (auto& a : activity) a.store (0.0f);
 }
@@ -1174,14 +1402,17 @@ std::array<int, kNumFx> FxChain::defaultOrder() noexcept
 {
     // a musical default: tone shaping first, modulation, space, dynamics last
     return { fxDrive, fxShift, fxRings, fxFilter, fxLofi, fxChorus, fxFlanger, fxPhaser, fxDimension,
-             fxGate, fxNebula, fxRedshift, fxDelay, fxAtmos, fxEq, fxComp, fxOtt, fxUtility };
+             fxGate, fxNebula, fxRedshift, fxDelay, fxAtmos, fxEq, fxComp, fxOtt, fxUtility,
+             fxDrive2, fxDrive3, fxDrive4, fxEq2, fxEq3, fxEq4, fxFilter2, fxFilter3, fxFilter4, fxOtt2, fxOtt3, fxComp2,
+             fxDelay2, fxAtmos2, fxUtility2, fxUtility3, fxChorus2, fxPhaser2, fxFlanger2, fxShift2, fxDimension2, fxTone,
+             fxDrive5, fxDrive6, fxEq5, fxEq6, fxEq7, fxEq8, fxFilter5, fxFilter6, fxOtt4, fxOtt5, fxComp3, fxDelay3, fxUtility4, fxUtility5, fxUtility6, fxUtility7 };
 }
 
 void FxChain::prepare (float sampleRate, int maxBlock)
 {
     sr = sampleRate;
     dcR = 1.0f - 6.2831853f * 6.0f / std::max (8000.0f, sampleRate);   // ~6 Hz
-    dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0.0f;
+    for (int k = 0; k < 3; ++k) dcX[k][0] = dcX[k][1] = dcY[k][0] = dcY[k][1] = 0.0f;
     for (auto& u : units) u->prepare (sampleRate, maxBlock);
     for (auto& w : wasOn) w = false;
 }
@@ -1189,7 +1420,7 @@ void FxChain::prepare (float sampleRate, int maxBlock)
 void FxChain::reset()
 {
     for (auto& u : units) u->reset();
-    dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0.0f;
+    for (int k = 0; k < 3; ++k) dcX[k][0] = dcX[k][1] = dcY[k][0] = dcY[k][1] = 0.0f;
 }
 
 std::array<int, kNumFx> FxChain::getOrder() const noexcept
@@ -1249,51 +1480,67 @@ void FxChain::orderFromString (const juce::String& str)
     setOrder (o);
 }
 
-void FxChain::process (float* L, float* R, int n, const ParamView& pv, const FxContext& ctx) noexcept
+void FxChain::process (float* mainL, float* mainR, int n, const ParamView& pv, const FxContext& ctx, float (*sends)[2][kBlock]) noexcept
 {
-    // DC blocker: 1:1 FM, folding and asymmetric drive can all leave a 0 Hz component behind
-    float* ch[2] = { L, R };
-    for (int c = 0; c < 2; ++c)
-    {
-        float x1 = dcX[c], y1 = dcY[c];
-        float* x = ch[c];
-        for (int i = 0; i < n; ++i)
-        {
-            const float y = x[i] - x1 + dcR * y1;
-            x1 = x[i];
-            y1 = y;
-            x[i] = y;
-        }
-        dcX[c] = x1;
-        dcY[c] = y1;
-    }
-
     const auto& ix = ParamRegistry::get().idx();
-    for (int k = 0; k < kNumFx; ++k)
+    auto blockDc = [&] (float* L, float* R, int chain)
     {
-        const int f = order[(size_t) k].load (std::memory_order_relaxed);
-        const auto& fi = ix.fx[(size_t) f];
-        if (! pv.on (fi.on))
+        // DC blocker: 1:1 FM, folding and asymmetric drive can all leave a 0 Hz component behind
+        float* ch[2] = { L, R };
+        for (int c = 0; c < 2; ++c)
         {
-            wasOn[(size_t) f] = false;
-            activity[(size_t) f].store (0.0f, std::memory_order_relaxed);
-            continue;
+            float x1 = dcX[chain][c], y1 = dcY[chain][c];
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = ch[c][i];
+                y1 = x - x1 + dcR * y1;
+                x1 = x;
+                ch[c][i] = y1;
+            }
+            dcX[chain][c] = x1;
+            dcY[chain][c] = y1;
         }
-        if (! wasOn[(size_t) f])
+    };
+    auto run = [&] (float* L, float* R, int chain)
+    {
+        for (int k = 0; k < kNumFx; ++k)
         {
-            units[(size_t) f]->reset();
-            wasOn[(size_t) f] = true;
-        }
-        float p[12];
-        for (int i = 0; i < fi.numP; ++i) p[i] = pv.get (fi.p[(size_t) i]);
-        const float mix = fi.mix >= 0 ? pv.get (fi.mix) : 1.0f;
-        units[(size_t) f]->process (L, R, n, p, mix, ctx);
+            const int f = order[(size_t) k].load (std::memory_order_relaxed);
+            const auto& fi = ix.fx[(size_t) f];
+            const int own = sends != nullptr ? pv.geti (fi.chain) : 0;
+            if (own != chain) continue;
+            if (! pv.on (fi.on))
+            {
+                wasOn[(size_t) f] = false;
+                activity[(size_t) f].store (0.0f, std::memory_order_relaxed);
+                continue;
+            }
+            if (! wasOn[(size_t) f])
+            {
+                units[(size_t) f]->reset();
+                wasOn[(size_t) f] = true;
+            }
+            float p[16];
+            for (int i = 0; i < fi.numP; ++i) p[i] = pv.get (fi.p[(size_t) i]);
+            const float mix = fi.mix >= 0 ? pv.get (fi.mix) : 1.0f;
+            units[(size_t) f]->process (L, R, n, p, mix, ctx);
 
-        float pk = 0.0f;
-        for (int i = 0; i < n; ++i) pk = std::max (pk, std::abs (L[i]) + std::abs (R[i]));
-        const float prev = activity[(size_t) f].load (std::memory_order_relaxed);
-        activity[(size_t) f].store (std::max (pk * 0.5f, prev * 0.97f), std::memory_order_relaxed);
-    }
+            float pk = 0.0f;
+            for (int i = 0; i < n; ++i) pk = std::max (pk, std::abs (L[i]) + std::abs (R[i]));
+            const float prev = activity[(size_t) f].load (std::memory_order_relaxed);
+            activity[(size_t) f].store (std::max (pk * 0.5f, prev * 0.97f), std::memory_order_relaxed);
+        }
+    };
+
+    blockDc (mainL, mainR, 0);
+    if (sends != nullptr)
+        for (int c = 0; c < 2; ++c)
+        {
+            blockDc (sends[c][0], sends[c][1], c + 1);
+            run (sends[c][0], sends[c][1], c + 1);
+            for (int i = 0; i < n; ++i) { mainL[i] += sends[c][0][i]; mainR[i] += sends[c][1][i]; }
+        }
+    run (mainL, mainR, 0);
 }
 
 } // namespace planets

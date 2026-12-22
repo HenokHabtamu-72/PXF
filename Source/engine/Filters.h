@@ -7,7 +7,10 @@ namespace planets
 enum FilterType
 {
     ftLp12 = 0, ftLp24, ftLadder, ftDiode, ftMs20Lp, ftHp12, ftHp24, ftMs20Hp, ftBp12, ftBp24,
-    ftNotch, ftPeak, ftAllpass, ftFormant, ftCombPlus, ftCombMinus, ftPhaser, ftDualPeak, ftMorph, kNumFilterTypes
+    ftNotch, ftPeak, ftAllpass, ftFormant, ftCombPlus, ftCombMinus, ftPhaser, ftDualPeak, ftMorph,
+    ftPole6, ftPole12, ftPole18, ftPole24, ftClLp6, ftClLp12, ftClLp18, ftClLp24, ftClHp6, ftClHp12, ftClHp18, ftClHp24,
+    ftClBp12, ftClBp24, ftClPk12, ftClPk24, ftClNt12, ftClNt24, ftAnLp, ftAnHp, ftAnBp, ftFlangePlus, ftFlangeMinus,
+    ftDampPlus, ftDampMinus, ftCombBank, ftCombSpace, ftDiffuse, ftDisperse, ftSampleHold, ftRing, kNumFilterTypes
 };
 
 /** Stereo multi-mode filter. One instance per voice per filter slot (and one per FX filter). */
@@ -31,12 +34,20 @@ private:
         float apFb = 0.0f;
         float combLp = 0.0f;
         int combW = 0;
+        int bankW = 0;
+        float bankLp[12] = {};
+        float hold = 0.0f;
+        double phase = 0.0;
+        Svf disp[24];
     };
 
     float sr = 48000.0f;
     Ch ch[2];
     std::vector<float> comb[2];
     int combSize = 0;
+    std::vector<float> bank[2];   // twelve short delay lines (comb bank, comb space, diffuser)
+    int bankSize = 0;
+    bool bankUsed = false;
     int lastType = -1;
 
     template <int Mode>

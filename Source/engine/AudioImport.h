@@ -15,14 +15,24 @@ namespace AudioImport
         return filter.isFileSuitable (juce::File (files[0]));
     }
 
+    /** The Sample engine also plays multisampled instruments. */
+    inline constexpr auto sampleFilter = "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.sfz";
+    inline bool acceptsSample (const juce::StringArray& files)
+    {
+        return acceptsDrop (files) || (files.size() == 1 && juce::File::isAbsolutePath (files[0]) && files[0].endsWithIgnoreCase (".sfz"));
+    }
+
     struct Sound
     {
         std::vector<float> samples;
         double rate = 0;
+        float peak = 1;   // what the samples were divided by
     };
     Sound read (const juce::File&, double seconds);
     float period (const float* data, int n, float sampleRate, float& confidence);
-    std::unique_ptr<Wavetable> analyse (const juce::File&);
+    // Added to a table path to keep the levels of its frames as they are in the file.
+    inline constexpr auto keepLevels = "?levels";       // may be followed by ",offset" and ",step" or ",fade"
+    std::unique_ptr<Wavetable> analyse (const juce::File&, bool keepLevels = false, bool keepOffset = false);
 }
 
 // Per-instance table slots. A reader spans one process call or one UI paint.

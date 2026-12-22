@@ -27,6 +27,7 @@ public:
 
     SpectralSource source;
     int numFrames = 0;
+    int stepping = 0;     // 0: blend between frames, 1: jump from frame to frame, 2: blend, holding the last frame
     juce::String name;
 
     const float* frame (int level, int f) const noexcept
@@ -54,13 +55,43 @@ public:
         return f[i] + t * (f[i + 1] - f[i]);
     }
 
+    // ---- full range: two levels per octave, read with a cubic curve whose loss of treble is made up in the table
+    static constexpr int kFineLevels = 21;
+    static int fineHarmonics (int level) noexcept { const int h = 1024 >> (level / 2); return (level & 1) != 0 ? (int) ((float) h * 0.70711f) : h; }
+    static constexpr int fineSize (int level) noexcept { return sizeForLevel (level < 1 ? 0 : (level - 1) / 2); }
+    static int fineLevelFor (float hz, float sampleRate) noexcept
+    {
+        const float maxHarm = 0.5f * sampleRate / std::max (hz, 1.0f);
+        int level = 0;
+        while (level < kFineLevels - 1 && (float) fineHarmonics (level) > maxHarm) ++level;
+        return level;
+    }
+    /** The same for a phase step (cycles per sample). */
+    static int fineLevelForStep (float step) noexcept
+    {
+        int level = 0;
+        while (level < kFineLevels - 1 && (float) fineHarmonics (level) * step > 0.5f) ++level;
+        return level;
+    }
+    const float* fineFrame (int level, int f) const noexcept { return fine[(size_t) level].data() + (size_t) f * (size_t) (fineSize (level) + 3) + 1; }
+    static inline float readFine (const float* f, int size, float phase) noexcept
+    {
+        const float x = phase * (float) size;
+        int i = (int) x;
+        const float t = x - (float) i;
+        i &= (size - 1);
+        const float a = f[i - 1], b = f[i], c = f[i + 1], d = f[i + 2];
+        return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
+    }
+
     /** Frames given as harmonic coefficients c[h] (h = 1..kMaxHarm), x(t) = Re sum c[h] e^{i 2 pi h t}. */
-    void buildFromSpectra (const std::vector<std::vector<std::complex<double>>>& frames, bool normalisePerFrame);
+    void buildFromSpectra (const std::vector<std::vector<std::complex<double>>>& frames, bool normalisePerFrame, bool keepLevels = false);
     /** Frames given in the time domain (kBaseSize samples each). */
-    void buildFromTimeDomain (const std::vector<std::vector<double>>& frames, bool normalisePerFrame);
+    void buildFromTimeDomain (const std::vector<std::vector<double>>& frames, bool normalisePerFrame, bool keepLevels = false, bool keepOffset = false);
 
 private:
     std::array<std::vector<float>, kNumLevels> data;
+    std::array<std::vector<float>, kFineLevels> fine;
 };
 
 /** Process-wide wavetable library, shared by all plugin instances. Tables are built on demand. */

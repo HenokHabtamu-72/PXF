@@ -18,20 +18,32 @@ struct Envelope
     // per-block settings (in samples / normalised)
     float delayInc = 1.0f, attackInc = 1.0f, holdInc = 1.0f, decayInc = 1.0f, releaseInc = 1.0f;
     float sustain = 1.0f, kA = 1.0f, kD = 1.0f, kR = 1.0f;
+    bool expo = false;                                  // true exponential segments, rate = 20 * curve
+    float nA = 1.0f, nD = 1.0f, nR = 1.0f;              // 1 / (1 - exp (-rate)) per segment
 
     static float curveK (float c) noexcept { return std::exp2 (-clampf (c, -1.0f, 1.0f) * 4.0f); }
     static float incFor (float seconds, float sr) noexcept { return 1.0f / std::max (1.0f, seconds * sr); }
 
     void set (float delayS, float attackS, float holdS, float decayS, float sus, float releaseS,
-              float aCurve, float dCurve, float rCurve, float sr) noexcept
+              float aCurve, float dCurve, float rCurve, float sr, bool exponential = false) noexcept
     {
+        expo = exponential;
         delayInc = incFor (delayS, sr);
         attackInc = incFor (attackS, sr);
         holdInc = incFor (holdS, sr);
         decayInc = incFor (decayS, sr);
         releaseInc = incFor (releaseS, sr);
         sustain = clamp01 (sus);
-        kA = curveK (aCurve); kD = curveK (dCurve); kR = curveK (rCurve);
+        if (expo)
+        {
+            auto setRate = [] (float c, float& k, float& norm)
+            {
+                k = 20.0f * clampf (c, -1.0f, 1.0f);
+                norm = std::abs (k) < 0.001f ? 0.0f : 1.0f / (1.0f - std::exp (-k));
+            };
+            setRate (aCurve, kA, nA); setRate (dCurve, kD, nD); setRate (rCurve, kR, nR);
+        }
+        else { kA = curveK (aCurve); kD = curveK (dCurve); kR = curveK (rCurve); }
     }
 
     void noteOn (bool fromCurrent) noexcept
@@ -65,7 +77,7 @@ struct Envelope
             case Attack:
                 pos += attackInc * fn;
                 if (pos >= 1.0f) { pos = 0.0f; value = 1.0f; stage = holdInc < 1.0f ? Hold : Decay; return value; }
-                value = startLevel + (1.0f - startLevel) * shape (pos, kA);
+                value = startLevel + (1.0f - startLevel) * seg (pos, kA, nA);
                 return value;
             case Hold:
                 pos += holdInc * fn;
@@ -75,7 +87,7 @@ struct Envelope
             case Decay:
                 pos += decayInc * fn;
                 if (pos >= 1.0f) { pos = 0.0f; stage = Sustain; value = sustain; return value; }
-                value = 1.0f - (1.0f - sustain) * shape (pos, kD);
+                value = 1.0f - (1.0f - sustain) * seg (pos, kD, nD);
                 return value;
             case Sustain:
                 value += (1.0f - std::pow (0.998f, fn)) * (sustain - value);
@@ -83,7 +95,7 @@ struct Envelope
             case Release:
                 pos += releaseInc * fn;
                 if (pos >= 1.0f) { stage = Idle; value = 0.0f; return 0.0f; }
-                value = startLevel * (1.0f - shape (pos, kR));
+                value = startLevel * (1.0f - seg (pos, kR, nR));
                 return value;
         }
         return value;
@@ -91,6 +103,13 @@ struct Envelope
 
     void kill() noexcept { stage = Idle; value = 0.0f; }
     bool isActive() const noexcept { return stage != Idle; }
+
+    /** One segment's progress: the tension curve, or an exponential one. */
+    inline float seg (float t, float k, float norm) const noexcept
+    {
+        if (! expo) return shape (t, k);
+        return norm == 0.0f ? t : (1.0f - std::exp (-k * t)) * norm;
+    }
 
     static inline float shape (float t, float k) noexcept
     {
@@ -111,7 +130,7 @@ struct Envelope
             case Attack:
                 pos += attackInc;
                 if (pos >= 1.0f) { pos = 0.0f; value = 1.0f; stage = holdInc < 1.0f ? Hold : Decay; return value; }
-                value = startLevel + (1.0f - startLevel) * shape (pos, kA);
+                value = startLevel + (1.0f - startLevel) * seg (pos, kA, nA);
                 return value;
             case Hold:
                 pos += holdInc;
@@ -121,7 +140,7 @@ struct Envelope
             case Decay:
                 pos += decayInc;
                 if (pos >= 1.0f) { pos = 0.0f; stage = Sustain; value = sustain; return value; }
-                value = 1.0f - (1.0f - sustain) * shape (pos, kD);
+                value = 1.0f - (1.0f - sustain) * seg (pos, kD, nD);
                 return value;
             case Sustain:
                 value += 0.002f * (sustain - value);   // follow modulated sustain smoothly
@@ -129,7 +148,7 @@ struct Envelope
             case Release:
                 pos += releaseInc;
                 if (pos >= 1.0f) { stage = Idle; value = 0.0f; return 0.0f; }
-                value = startLevel * (1.0f - shape (pos, kR));
+                value = startLevel * (1.0f - seg (pos, kR, nR));
                 return value;
         }
         return value;

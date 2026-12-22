@@ -132,6 +132,9 @@ if(PLANETS_BUILD_TOOLS)
     target_include_directories(planets_render PRIVATE Source)
     target_compile_definitions(planets_render PRIVATE ${PLANETS_COMMON_DEFS}
         JUCE_STANDALONE_APPLICATION=1 PLANETS_OFFLINE_TOOL=1)
+    if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/DevTools.h)
+        target_compile_definitions(planets_render PRIVATE JUCE_PLUGINHOST_VST3=1)
+    endif()
     target_link_libraries(planets_render
         PRIVATE
             PlanetsData

@@ -83,6 +83,7 @@ struct Voice
     float vel = 0.8f, rnd = 0.5f, polyAt = 0.0f;
     uint64_t order = 0;
     float pitch = 60.0f, targetPitch = 60.0f;
+    float outL = -1.0f, outR = -1.0f;   // last voice level per side
     float fade = 1.0f, fadeStep = 0.0f;
 
     Envelope env[kNumEnvs];
@@ -98,6 +99,7 @@ struct Voice
     FilterUnit filt[kNumFilters];
     float lastFc[kNumFilters] {};
     float mono[6][kBlock] {};
+    float lastWave[6] {}, lastFilt[2] {};   // newest samples, as modulation sources
     float analogPitch[kNumOsc] {};
     float analogCut = 1.0f;
     Rng rng { freshSeed() };
@@ -116,6 +118,8 @@ public:
     void reset() noexcept;
     void process (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const HostInfo& host) noexcept;
     void allNotesOff() noexcept;
+    /** Restarts every random generator from one seed, so offline renders can be repeated exactly. */
+    void reseed (uint32_t seed) noexcept;
 
     /** Message thread: replaces the user sample of one oscillator (nullptr clears). */
     void setUserSample (int osc, std::unique_ptr<GrainSource> src, const juce::String& path);
@@ -160,7 +164,7 @@ private:
     void releaseVoice (Voice& v) noexcept;
     Voice* newestVoice() noexcept;
     void renderSubBlock (float* outL, float* outR, int n) noexcept;
-    void renderVoice (Voice& v, int n) noexcept;
+    void renderVoice (Voice& v, int n, int at = 0) noexcept;
     void runArp() noexcept;
     float shapeSource (float x, float curve) const noexcept;
     OscBlock makeOscBlock (const ParamView& pv, const Voice& v, int o) noexcept;
@@ -171,6 +175,7 @@ private:
     std::vector<int> destSlot;
     std::array<int, kNumSlots> destParams {};
     int numDests = 0;
+    bool audioMods = false;            // a voice control follows an oscillator or filter
     std::array<ActiveSlot, kNumSlots> act {};
     int numAct = 0;
     float globalOff[kNumSlots] {};
@@ -195,6 +200,7 @@ private:
     bool arpWasOn = false, arpHoldWas = false;
 
     float mixL[kBlock] {}, mixR[kBlock] {};
+    float sendMix[2][2][kBlock] {};   // chains A and B, left and right
     float ampBuf[kBlock] {};
     float limGain = 1.0f;
     float energySmooth = 0.0f;

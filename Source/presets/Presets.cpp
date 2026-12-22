@@ -15,6 +15,9 @@ juce::ValueTree Preset::toTree() const
     for (int i = 0; i < 8; ++i)
         if (tablePaths[(size_t) i].isNotEmpty())
             t.setProperty ("table" + juce::String (i), tablePaths[(size_t) i], nullptr);
+    for (int i = 0; i < kNumOsc; ++i)
+        if (samplePaths[(size_t) i].isNotEmpty())
+            t.setProperty ("sample" + juce::String (i), samplePaths[(size_t) i], nullptr);
     t.setProperty ("name", name, nullptr);
     t.setProperty ("category", category, nullptr);
     t.setProperty ("description", description, nullptr);
@@ -65,6 +68,16 @@ juce::ValueTree Preset::toTree() const
     return t;
 }
 
+// Packs keep their own tables and samples next to them, so their paths are written relative to the pack folder.
+static juce::String contentPath (const juce::var& v)
+{
+    const auto path = v.toString();
+    if (path.isEmpty() || juce::File::isAbsolutePath (path)) return path;
+    const auto folder = PresetLibrary::packFolder();
+    const auto file = folder.getChildFile (path);
+    return file.isAChildOf (folder) ? file.getFullPathName() : juce::String();
+}
+
 Preset Preset::fromTree (const juce::ValueTree& t)
 {
     Preset p;
@@ -74,7 +87,8 @@ Preset Preset::fromTree (const juce::ValueTree& t)
     p.description = t.getProperty ("description").toString();
     p.planet = juce::jlimit (0, 64, (int) t.getProperty ("planet", 0));
     p.fxOrder = t.getProperty ("fxorder").toString();
-    for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = t.getProperty ("table" + juce::String (i)).toString();
+    for (int i = 0; i < 8; ++i) p.tablePaths[(size_t) i] = contentPath (t.getProperty ("table" + juce::String (i)));
+    for (int i = 0; i < kNumOsc; ++i) p.samplePaths[(size_t) i] = contentPath (t.getProperty ("sample" + juce::String (i)));
     p.motion = t.getProperty ("motion").toString();
 
     for (auto v : t.getChildWithName ("PARAMS"))
@@ -166,7 +180,7 @@ bool PresetLibrary::renameUserPreset (Preset& p, const juce::String& newName, ju
 {
     const auto name = newName.trim();
     if (name.isEmpty()) { error = "Type a name"; return false; }
-    if (p.factory || ! p.file.existsAsFile()) { error = "Only your own presets can be renamed"; return false; }
+    if (! p.editable() || ! p.file.existsAsFile()) { error = "Only your own presets can be renamed"; return false; }
 
     const auto target = p.file.getParentDirectory().getChildFile (userPresetFile (name).getFileName());
     if (target != p.file && target.exists()) { error = "A preset called \"" + name + "\" already exists"; return false; }
@@ -183,7 +197,7 @@ bool PresetLibrary::renameUserPreset (Preset& p, const juce::String& newName, ju
 
 bool PresetLibrary::deleteUserPreset (const Preset& p)
 {
-    if (p.factory || ! p.file.existsAsFile()) return false;
+    if (! p.editable() || ! p.file.existsAsFile()) return false;
     return p.file.moveToTrash() || p.file.deleteFile();
 }
 
@@ -213,6 +227,7 @@ juce::String PresetLibrary::normaliseCategory (const juce::String& category)
 
 juce::String PresetLibrary::keyFor (const Preset& p)
 {
+    if (p.pack.isNotEmpty()) return "pack:" + p.pack + ":" + p.slot;
     if (p.factory) return "factory:" + p.name;
     if (p.file != juce::File())
     {

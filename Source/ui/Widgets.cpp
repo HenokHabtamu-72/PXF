@@ -455,7 +455,7 @@ void PlanetsLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b,
     const auto& t = palette();
     const auto style = styleOf (b);
     const auto raw = b.getButtonText();
-    const auto text = sentenceCase (raw);
+    const auto text = b.getProperties().contains ("asWritten") ? raw : sentenceCase (raw);
     auto r = b.getLocalBounds().toFloat();
     const bool on = b.getToggleState();
     const float alpha = b.isEnabled() ? 1.0f : 0.4f;

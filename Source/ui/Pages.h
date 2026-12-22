@@ -106,6 +106,10 @@ private:
         juce::Array<juce::Component*> classic;   // warp, phase and unison controls the modal engine does not use
         juce::Array<juce::Component*> chaos;  // Chaos engine controls
         juce::Array<juce::Component*> spec;   // Spectral engine controls
+        juce::Array<juce::Component*> smp;    // Sample engine knobs
+        ChoiceBox *grPlay, *smpLoop, *smpSlice;
+        Switch *smpTrack, *smpReverse;
+        juce::Label capLoop, capSlice;
         Knob *pos, *w1, *w2, *phase, *phaseRand, *uni, *detune, *blend, *width, *drift, *fine, *coarse;
         Switch* retrig;
         int shownEngine = -1;
@@ -242,20 +246,41 @@ private:
     {
         int fx = 0;
         Switch* on = nullptr;
-        juce::Array<juce::Component*> controls;
+        ChoiceBox* chain = nullptr;
+        std::unique_ptr<juce::TextButton> add;   // adds another copy of this effect
+        struct Control { juce::Component* c; juce::String id; int width; };
+        std::vector<Control> controls;
+        /** Places the controls that are in use, in as many rows as they need, and returns the height. */
+        int arrange (const FxPage& page, int width);
         void paint (juce::Graphics&) override;
         void resized() override;
     };
+    /** How much of each source goes to the main chain and to chains A and B. */
+    struct SendsPanel : public juce::Component
+    {
+        struct Row { juce::String name, on; juce::Array<Knob*> knobs; juce::Rectangle<int> r; bool shown = false; };
+        std::vector<Row> rows;
+        int arrange (const FxPage& page, int width);
+        void paint (juce::Graphics&) override;
+    };
     void layoutRack();
+    bool wanted (int fx, const juce::String& id) const;
+    bool usesChains() const;
+    int64_t shape() const;               // changes when the rack needs a new layout
+    bool isOn (int fx) const;
+    void duplicate (int fx);
     juce::Rectangle<int> listR, rackR;
-    std::array<juce::Rectangle<int>, 18> rowR {};
-    std::array<Switch*, 18> rowSwitch {};
-    std::array<FxPanel*, 18> panels {};
+    std::array<juce::Rectangle<int>, kNumFx> rowR {};
+    std::array<Switch*, kNumFx> rowSwitch {};
+    std::array<FxPanel*, kNumFx> panels {};
     juce::Viewport view;
     juce::Component rack;
-    int dragFrom = -1, dragTo = -1;
-    std::array<bool, 18> lastOn {};
-    std::array<int, 18> lastOrder {};
+    SendsPanel sends;
+    int64_t lastShape = 0;
+    int dragFrom = -1, dragTo = -1;      // positions in the full chain
+    std::vector<int> rows;               // chain positions shown in the list
+    std::array<bool, kNumFx> lastOn {};
+    std::array<int, kNumFx> lastOrder {};
 };
 
 // --------------------------------------------------------------------------------------------

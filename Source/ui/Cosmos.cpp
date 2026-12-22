@@ -35,7 +35,7 @@ void paintStars (juce::Graphics& g, juce::Random& rnd, int w, int h, bool large)
 
 void releaseCosmosCaches() { for (auto& im : thumbCache()) im = {}; }
 
-// A borderless, editor-owned window keeps the host's plug-in bounds and DPI unchanged.
+// The orbit view over the whole plugin window: a sibling placed on top of every other panel.
 class CosmosView::PlanetScreen final : public juce::Component
 {
 public:
@@ -48,13 +48,10 @@ public:
 
     void open()
     {
-        auto& displays = juce::Desktop::getInstance().getDisplays();
-        const auto* monitor = displays.getDisplayForRect (owner.getScreenBounds());
-        if (monitor == nullptr) return;
-        const auto bounds = monitor->logicalBounds.toNearestInt();
-        setBounds (bounds);
-        addToDesktop (0);
-        setBounds (bounds);
+        auto* window = owner.getParentComponent();
+        if (window == nullptr) return;
+        window->addChildComponent (*this);
+        setBounds (window->getLocalBounds());
         setVisible (true);
         toFront (true);
         grabKeyboardFocus();
@@ -67,8 +64,6 @@ public:
         setVisible (false);
         owner.repaint();
     }
-
-    void userTriedToCloseWindow() override { close(); }
 
     void resized() override
     {
@@ -86,7 +81,7 @@ public:
         const auto& info = planetInfo (pi);
         const float outer = juce::jmax (1.0f, info.ringOuter);
         const float tilt = juce::degreesToRadians (info.tiltDeg);
-        // Project the ring ellipse to fit both wide and portrait monitors.
+        // Project the ring ellipse so that wide ring systems still fit.
         const float v = std::sin (tilt), u = std::cos (tilt);
         const float ry = juce::jmax (1.0f, outer * std::sqrt (v*v + 0.13f*u*u));
         const float rx = juce::jmax (1.0f, outer * std::sqrt (u*u + 0.13f*v*v));
@@ -218,7 +213,7 @@ CosmosView::~CosmosView() = default;
 juce::Image CosmosView::fullScreenSnapshot()
 {
     PlanetScreen preview (*this);
-    preview.setSize (1600, 900);
+    preview.setSize (1280, 820);
     return preview.createComponentSnapshot (preview.getLocalBounds());
 }
 #endif
@@ -303,7 +298,7 @@ CosmosView::CosmosView (PlanetsProcessor& p) : proc (p)
     scrollRight.setTitle ("Later worlds");
     addAndMakeVisible (expand);
     expand.onClick = [this] { openScreen(); };
-    expand.setTooltip ("Double-click the sky for full screen. Escape returns to Cosmos.");
+    expand.setTooltip ("Fill the whole window with this world. You can also double-click the sky. Escape brings the controls back.");
     addAndMakeVisible (orbitData);
     orbitData.setClickingTogglesState (true);
     orbitData.onClick = [this]
@@ -732,7 +727,7 @@ void CosmosView::mouseMove (const juce::MouseEvent& e)
     int h = -1;
     for (size_t k = 0; k < presetRows.size(); ++k)
         if (presetRows[k].contains (e.getPosition())) h = (int) k;
-    setTooltip (sky.contains (e.getPosition()) ? "Drag to rotate. Double-click for full screen. Hover a moon for its semi-major axis and period." : "");
+    setTooltip (sky.contains (e.getPosition()) ? "Drag to rotate. Double-click to fill the window. Hover a moon for its semi-major axis and period." : "");
     if (sky.contains (e.getPosition())) setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     else setMouseCursor (h >= 0 || stripR.contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     if (h != hoverPreset) { hoverPreset = h; repaint (infoR); }

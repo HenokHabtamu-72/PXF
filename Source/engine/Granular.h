@@ -14,6 +14,34 @@ struct GrainSource
     float sampleRate = 48000.0f;
     float rootNote   = 48.0f;     // MIDI note that plays the buffer at its original speed
     juce::String name;
+    std::vector<float> side;      // (left - right) / 2, same length as data; empty for mono sources
+    float gain = 1.0f;            // level of the original file before it was normalised
+    std::vector<int> slices;      // where each slice starts: the cue points of the file, or its onsets
+
+    /** One recording of a multisampled instrument (.sfz) and the keys and velocities it answers to. */
+    struct Zone
+    {
+        std::shared_ptr<const GrainSource> source;
+        int loKey = 0, hiKey = 127, loVel = 0, hiVel = 127;
+        float gain = 1.0f, velTrack = 0.0f;
+        float loopStart = 0.0f, loopEnd = 0.0f, loopFade = 0.0f;   // 0..1 of the recording; no loop when both are 0
+    };
+    std::vector<Zone> zones;      // empty for a single sample
+
+    /** The recording for a key: velocity falls back to the nearest layer, keys outside every zone are silent. */
+    const Zone* zoneFor (int note, int velocity) const noexcept
+    {
+        const Zone* best = nullptr;
+        int cost = 1 << 20;
+        for (const auto& z : zones)
+        {
+            if (note < z.loKey || note > z.hiKey) continue;
+            const int away = velocity < z.loVel ? z.loVel - velocity : velocity > z.hiVel ? velocity - z.hiVel : 0;
+            if (away < cost) { cost = away; best = &z; }
+        }
+        return best;
+    }
+
     int length() const noexcept { return (int) data.size() - 4; }
 };
 

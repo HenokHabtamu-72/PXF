@@ -38,11 +38,37 @@ void fftInPlace (std::vector<cd>& a, bool inverse)
 }
 
 // ------------------------------------------------------------------------------------------
-void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bool normalisePerFrame)
+/** What reading with the cubic curve leaves of a harmonic, for f = harmonic / table size (0 to 0.5, 512 steps). */
+static const std::array<float, 513>& cubicResponse()
+{
+    static const std::array<float, 513> table = []
+    {
+        std::array<float, 513> r {};
+        for (int k = 0; k <= 512; ++k)
+        {
+            const double w = 6.283185307179586 * k / 1024.0;
+            double sum = 0.0;
+            const int n = 800;
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = 2.0 * (i + 0.5) / n;
+                const double y = x < 1.0 ? 1.0 + x * x * (1.5 * x - 2.5) : 2.0 + x * (-4.0 + x * (2.5 - 0.5 * x));
+                sum += y * std::cos (w * x);
+            }
+            r[(size_t) k] = (float) (2.0 * sum * 2.0 / n);
+        }
+        return r;
+    }();
+    return table;
+}
+
+void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bool normalisePerFrame, bool keepLevels)
 {
     numFrames = (int) frames.size();
     for (int L = 0; L < kNumLevels; ++L)
         data[(size_t) L].assign ((size_t) numFrames * (size_t) (sizeForLevel (L) + 1), 0.0f);
+    for (int L = 0; L < kFineLevels; ++L)
+        fine[(size_t) L].assign ((size_t) numFrames * (size_t) (fineSize (L) + 3), 0.0f);
 
     std::vector<double> peaks ((size_t) numFrames, 1.0);
     std::vector<cd> buf;
@@ -87,6 +113,7 @@ void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bo
             buf.assign ((size_t) n, cd (0.0, 0.0));
             for (int h = 1; h <= maxH; ++h)
                 buf[(size_t) h] = c[(size_t) h];
+            if (keepLevels) buf[0] = c[0];
             fftInPlace (buf, true);
             float* dst = data[(size_t) L].data() + (size_t) f * (size_t) (n + 1);
             for (int i = 0; i < n; ++i) dst[i] = (float) buf[(size_t) i].real();
@@ -99,6 +126,18 @@ void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bo
                 peaks[(size_t) f] = pk > 1.0e-9 ? pk : 1.0;
             }
         }
+        for (int L = 0; L < kFineLevels; ++L)
+        {
+            const int n = fineSize (L), maxH = std::min ({ fineHarmonics (L), n / 2 - 1, (int) c.size() - 1 });
+            const auto& kept = cubicResponse();
+            buf.assign ((size_t) n, cd (0.0, 0.0));
+            for (int h = 1; h <= maxH; ++h)
+                buf[(size_t) h] = c[(size_t) h] / (double) kept[(size_t) std::min (512, (int) std::lround (1024.0 * h / n))];
+            if (keepLevels) buf[0] = c[0];
+            fftInPlace (buf, true);
+            float* dst = fine[(size_t) L].data() + (size_t) f * (size_t) (n + 3) + 1;
+            for (int i = -1; i < n + 2; ++i) dst[i] = (float) buf[(size_t) ((i + n) & (n - 1))].real();
+        }
     }
 
     double globalPeak = 0.0;
@@ -106,17 +145,23 @@ void Wavetable::buildFromSpectra (const std::vector<std::vector<cd>>& frames, bo
 
     for (int f = 0; f < numFrames; ++f)
     {
-        const float g = (float) (1.0 / (normalisePerFrame ? peaks[(size_t) f] : globalPeak));
+        const float g = keepLevels ? 1.0f : (float) (1.0 / (normalisePerFrame ? peaks[(size_t) f] : globalPeak));
         for (int L = 0; L < kNumLevels; ++L)
         {
             const int n = sizeForLevel (L);
             float* dst = data[(size_t) L].data() + (size_t) f * (size_t) (n + 1);
             for (int i = 0; i <= n; ++i) dst[i] *= g;
         }
+        for (int L = 0; L < kFineLevels; ++L)
+        {
+            const int n = fineSize (L) + 3;
+            float* dst = fine[(size_t) L].data() + (size_t) f * (size_t) n;
+            for (int i = 0; i < n; ++i) dst[i] *= g;
+        }
     }
 }
 
-void Wavetable::buildFromTimeDomain (const std::vector<std::vector<double>>& frames, bool normalisePerFrame)
+void Wavetable::buildFromTimeDomain (const std::vector<std::vector<double>>& frames, bool normalisePerFrame, bool keepLevels, bool keepOffset)
 {
     std::vector<std::vector<cd>> spectra;
     spectra.reserve (frames.size());
@@ -131,9 +176,10 @@ void Wavetable::buildFromTimeDomain (const std::vector<std::vector<double>>& fra
         const int maxH = std::min ((int) n / 2 - 1, kMaxHarm);
         for (int h = 1; h <= maxH; ++h)
             c[(size_t) h] = buf[(size_t) h] * (2.0 / (double) n);
+        if (keepOffset) c[0] = buf[0] / (double) n;      // an off-centre wave can strike a filter by itself
         spectra.push_back (std::move (c));
     }
-    buildFromSpectra (spectra, normalisePerFrame);
+    buildFromSpectra (spectra, normalisePerFrame, keepLevels);
 }
 
 // ------------------------------------------------------------------------------------------

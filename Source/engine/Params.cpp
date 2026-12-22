@@ -2,6 +2,7 @@
 #include "ParamBuilder.h"
 #include "Wavetables.h"
 #include "Granular.h"
+#include "Shapers.h"
 
 namespace planets
 {
@@ -10,25 +11,36 @@ namespace planets
 // ------------------------------------------------------------------------------------------
 namespace Choices
 {
-    const juce::StringArray& engines()      { static const juce::StringArray a { "Wavetable", "Analog", "FM", "Additive", "Granular", "Modal", "Chaos", "Spectral" }; return a; }
+    const juce::StringArray& engines()      { static const juce::StringArray a { "Wavetable", "Analog", "FM", "Additive", "Granular", "Modal", "Chaos", "Spectral", "Sample" }; return a; }
     const juce::StringArray& warps()
     {
         static const juce::StringArray a { "Off", "Sync", "Sync Window", "Bend +", "Bend -", "PWM", "Asym", "Phase Dist",
                                            "Mirror", "Squeeze", "Flip", "Quantize", "Fold", "Drive", "Rectify",
-                                           "FM", "AM", "RM" };
+                                           "FM", "AM", "RM",
+                                           "Low-Pass", "High-Pass", "Bend", "Bend Out", "Bend In", "Skew", "Skew +", "Skew -",
+                                           "Pulse Width", "Hard Sync", "Flip Point", "Odd/Even", "Steps",
+                                           "Tube Curve", "Soft Clip", "Hard Clip", "Diode 1", "Diode 2", "Linear Fold", "Round Fold",
+                                           "Zero Square", "Asym Curve", "Full Rectify", "Sine Shaper", "Stomp Box", "Tape Curve", "Soft Sat",
+                                           "Freq Mod", "Phase Mod", "Self Mod", "Amp Mod", "Mirror Sweep" };
         return a;
     }
     const juce::StringArray& warpSources()  { static const juce::StringArray a { "Osc A", "Osc B", "Osc C", "Osc D", "Sub", "Noise", "Self" }; return a; }
-    const juce::StringArray& unisonModes()  { static const juce::StringArray a { "Linear", "Super", "Octaves", "Fifths", "Oct + 5th", "Major", "Minor", "Sus4", "Random" }; return a; }
+    const juce::StringArray& unisonModes()  { static const juce::StringArray a { "Linear", "Super", "Octaves", "Fifths", "Oct + 5th", "Major", "Minor", "Sus4", "Random", "Wide", "Stack" }; return a; }
     const juce::StringArray& routes()       { static const juce::StringArray a { "Filter 1", "Filter 2", "Filter 3", "Direct" }; return a; }
     const juce::StringArray& fmWaves()      { static const juce::StringArray a { "Sine", "Triangle", "Saw", "Square", "Table" }; return a; }
     const juce::StringArray& subShapes()    { static const juce::StringArray a { "Sine", "Triangle", "Saw", "Square", "Pulse" }; return a; }
-    const juce::StringArray& noiseTypes()   { static const juce::StringArray a { "White", "Pink", "Brown", "Crackle", "Digital", "Vinyl", "Wind", "Tonal" }; return a; }
+    const juce::StringArray& noiseTypes()   { static const juce::StringArray a { "White", "Pink", "Brown", "Crackle", "Digital", "Vinyl", "Wind", "Tonal", "Filtered" }; return a; }
     const juce::StringArray& filterTypes()
     {
         static const juce::StringArray a { "LP 12", "LP 24", "Ladder", "Diode", "MS-20 LP", "HP 12", "HP 24", "MS-20 HP",
                                            "BP 12", "BP 24", "Notch", "Peak", "All-Pass", "Formant", "Comb +", "Comb -",
-                                           "Phaser", "Dual Peak", "Morph" };
+                                           "Phaser", "Dual Peak", "Morph",
+                                           "Pole LP 6", "Pole LP 12", "Pole LP 18", "Pole LP 24",
+                                           "Clean LP 6", "Clean LP 12", "Clean LP 18", "Clean LP 24",
+                                           "Clean HP 6", "Clean HP 12", "Clean HP 18", "Clean HP 24",
+                                           "Clean BP 12", "Clean BP 24", "Clean Peak 12", "Clean Peak 24", "Clean Notch 12", "Clean Notch 24",
+                                           "Analog LP", "Analog HP", "Analog BP", "Flange +", "Flange -", "Comb Damp +", "Comb Damp -",
+                                           "Comb Bank", "Comb Space", "Diffuser", "Disperser", "Sample Hold", "Ring Mod" };
         return a;
     }
     const juce::StringArray& lfoTypes()     { static const juce::StringArray a { "Shape", "S&H", "Smooth Random", "Drift", "Lorenz", "Rossler", "Brownian", "Markov", "Evolve" }; return a; }
@@ -39,10 +51,12 @@ namespace Choices
     const juce::StringArray& driveTypes()
     {
         static const juce::StringArray a { "Tube", "Soft", "Hard", "Diode", "Fold", "Sine Fold", "Rectify", "Bitcrush",
-                                           "Downsample", "Fuzz", "Tape", "Asym" };
+                                           "Downsample", "Fuzz", "Tape", "Asym",
+                                           "Tube Curve", "Soft Clip", "Hard Clip", "Diode 1", "Diode 2", "Linear Fold", "Round Fold",
+                                           "Zero Square", "Asym Curve", "Full Rectify", "Sine Shaper", "Stomp Box", "Tape Curve", "Soft Sat" };
         return a;
     }
-    const juce::StringArray& delayModes()   { static const juce::StringArray a { "Stereo", "Ping-Pong", "Tape" }; return a; }
+    const juce::StringArray& delayModes()   { static const juce::StringArray a { "Stereo", "Ping-Pong", "Tape", "Echo", "Bounce" }; return a; }
     const juce::StringArray& reverbModes()  { static const juce::StringArray a { "Plate", "Hall", "Space", "Room" }; return a; }
     const juce::StringArray& gatePatterns()
     {
@@ -53,17 +67,32 @@ namespace Choices
     }
 }
 
+juce::String ParamRegistry::fxPrefix (int fx)
+{
+    const auto& name = fxNames()[fx];
+    // "Filter 2" is a filter of the voice
+    return (fxBase (fx) == fxFilter && fx != fxFilter ? "FX F" : name.substring (0, 1)) + name.substring (1).toLowerCase() + " ";
+}
+
 const juce::StringArray& ParamRegistry::fxNames()
 {
     static const juce::StringArray a { "DRIVE", "RINGS", "FILTER", "CHORUS", "FLANGER", "PHASER", "DIMENSION", "DELAY",
-                                       "REDSHIFT", "NEBULA", "ATMOS", "COMP", "OTT", "EQ", "LO-FI", "SHIFT", "GATE", "UTILITY" };
+                                       "REDSHIFT", "NEBULA", "ATMOS", "COMP", "OTT", "EQ", "LO-FI", "SHIFT", "GATE", "UTILITY",
+                                       "DRIVE 2", "DRIVE 3", "DRIVE 4", "EQ 2", "EQ 3", "EQ 4", "FILTER 2", "FILTER 3", "FILTER 4",
+                                       "OTT 2", "OTT 3", "COMP 2", "DELAY 2", "ATMOS 2", "UTILITY 2", "UTILITY 3", "CHORUS 2",
+                                       "PHASER 2", "FLANGER 2", "SHIFT 2", "DIMENSION 2", "TONE",
+                                       "DRIVE 5", "DRIVE 6", "EQ 5", "EQ 6", "EQ 7", "EQ 8", "FILTER 5", "FILTER 6", "OTT 4", "OTT 5", "COMP 3", "DELAY 3", "UTILITY 4", "UTILITY 5", "UTILITY 6", "UTILITY 7" };
     return a;
 }
 
 const juce::StringArray& ParamRegistry::fxIds()
 {
     static const juce::StringArray a { "drive", "rings", "filter", "chorus", "flanger", "phaser", "dimension", "delay",
-                                       "redshift", "nebula", "atmos", "comp", "ott", "eq", "lofi", "shift", "gate", "utility" };
+                                       "redshift", "nebula", "atmos", "comp", "ott", "eq", "lofi", "shift", "gate", "utility",
+                                       "drive2", "drive3", "drive4", "eq2", "eq3", "eq4", "filter2", "filter3", "filter4",
+                                       "ott2", "ott3", "comp2", "delay2", "atmos2", "utility2", "utility3", "chorus2",
+                                       "phaser2", "flanger2", "shift2", "dimension2", "tone",
+                                       "drive5", "drive6", "eq5", "eq6", "eq7", "eq8", "filter5", "filter6", "ott4", "ott5", "comp3", "delay3", "utility4", "utility5", "utility6", "utility7" };
     return a;
 }
 
@@ -74,7 +103,8 @@ const juce::StringArray& ParamRegistry::modSourceNames()
                                        "Orbit 1", "Orbit 2", "Orbit 3", "Orbit 4",
                                        "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",
                                        "Velocity", "Note", "Mod Wheel", "Pitch Bend", "Aftertouch", "Random", "Gate", "Constant",
-                                       "Motion 1", "Motion 2", "Chaos X", "Chaos Y", "Follower", "Interval", "Energy" };
+                                       "Motion 1", "Motion 2", "Chaos X", "Chaos Y", "Follower", "Interval", "Energy",
+                                       "Osc A Audio", "Osc B Audio", "Osc C Audio", "Osc D Audio", "Sub Audio", "Noise Audio", "Filter 1 Audio", "Filter 2 Audio" };
     return a;
 }
 
@@ -85,7 +115,8 @@ const juce::StringArray& ParamRegistry::modSourceShortNames()
                                        "ORB1", "ORB2", "ORB3", "ORB4",
                                        "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8",
                                        "VEL", "NOTE", "MW", "PB", "AT", "RND", "GATE", "ONE",
-                                       "MOTION1", "MOTION2", "CHAOS X", "CHAOS Y", "FOLLOW", "INTERVAL", "ENERGY" };
+                                       "MOTION1", "MOTION2", "CHAOS X", "CHAOS Y", "FOLLOW", "INTERVAL", "ENERGY",
+                                       "OSC A", "OSC B", "OSC C", "OSC D", "SUB", "NOISE", "FILT1", "FILT2" };
     return a;
 }
 
@@ -141,7 +172,7 @@ juce::String ParamDef::format (float v, int) const
 
 ParamRegistry::ParamRegistry()
 {
-    defs.reserve (600);
+    defs.reserve (1400);
     ParamBuilder b { *this };
     auto& ix = indices;
 
@@ -321,7 +352,7 @@ ParamRegistry::ParamRegistry()
     g.velSens    = b.F ("vel_sens", "Velocity Sensitivity", 0, 1, 0.5f, Disp::Percent);
     g.analog     = b.F ("analog", "Analog", 0, 1, 0.1f, Disp::Percent);
     g.tune       = b.F ("tune", "Master Tune", -100, 100, 0, Disp::Cents);
-    g.filterMode = b.C ("filter_mode", "Filter Routing", juce::StringArray { "Parallel", "Serial" }, 0);
+    g.filterMode = b.C ("filter_mode", "Filter Routing", juce::StringArray { "Parallel", "Serial", "1 + 2 > 3", "1 > 3 + 2", "1, 2 > 3" }, 0);
     g.orbitGravity = b.F ("orb_gravity", "Gravity", 0.25f, 4.0f, 1.0f, Disp::Ratio, 1.0f);
     g.orbitLock  = b.C ("orb_lock", "Orbit Resonance", Choices::orbitLocks(), 0);
     g.limiter    = b.B ("limiter", "Safety Limiter", true);
@@ -344,17 +375,17 @@ ParamRegistry::ParamRegistry()
     // ---------------- FX ----------------
     const auto& ids = fxIds();
     const auto& names = fxNames();
-    for (int f = 0; f < kNumFx; ++f)
+    auto addFx = [&] (int f)
     {
         const juce::String p = "fx_" + ids[f] + "_";
-        const juce::String n = names[f].substring (0, 1) + names[f].substring (1).toLowerCase() + " ";
+        const juce::String n = fxPrefix (f);
         b.group = "FX " + names[f];
         auto& x = ix.fx[(size_t) f];
         x.on = b.B (p + "on", n + "On", false);
         int k = 0;
         auto P = [&] (int index) { x.p[(size_t) k++] = index; };
 
-        switch (f)
+        switch (fxBase (f))
         {
             case fxDrive:
                 P (b.C (p + "type", n + "Type", Choices::driveTypes(), 0));
@@ -378,6 +409,7 @@ ParamRegistry::ParamRegistry()
                 P (b.F (p + "res", n + "Resonance", 0, 1, 0.2f, Disp::Percent));
                 P (b.F (p + "drive", n + "Drive", 0, 1, 0, Disp::Percent));
                 P (b.F (p + "aux", n + "Morph", 0, 1, 0.5f, Disp::Percent));
+                if (f != fxFilter) P (b.F (p + "shift", n + "Shift", -120, 120, 0, Disp::Semitones));
                 x.mix = b.F (p + "mix", n + "Mix", 0, 1, 1, Disp::Percent);
                 break;
             case fxChorus:
@@ -492,7 +524,7 @@ ParamRegistry::ParamRegistry()
                 x.mix = b.F (p + "mix", n + "Mix", 0, 1, 1, Disp::Percent);
                 break;
             case fxShift:
-                P (b.C (p + "mode", n + "Mode", juce::StringArray { "Shift Up", "Shift Down", "Ring Mod" }, 0));
+                P (b.C (p + "mode", n + "Mode", juce::StringArray { "Shift Up", "Shift Down", "Ring Mod", "Spread" }, 0));
                 P (b.F (p + "freq", n + "Frequency", 0, 2000, 20, Disp::Hz, 100.0f));
                 P (b.F (p + "stereo", n + "Stereo", 0, 1, 0, Disp::Percent));
                 P (b.F (p + "feedback", n + "Feedback", 0, 0.95f, 0, Disp::Percent));
@@ -512,11 +544,147 @@ ParamRegistry::ParamRegistry()
                 P (b.F (p + "pan", n + "Pan", -1, 1, 0, Disp::Pan));
                 P (b.F (p + "gain", n + "Gain", -24, 24, 0, Disp::Db));
                 break;
+            case fxTone:
+                for (const char* band : { "40", "80", "160", "320", "640", "1.3k", "2.5k", "5k", "10k", "16k" })
+                    P (b.F (p + "g" + juce::String (k + 1), n + band, -24, 24, 0, Disp::Db));
+                break;
             default: break;
         }
         x.numP = k;
-    }
+    };
+    for (int f = 0; f < kNumFxFirst; ++f) addFx (f);
     registerSpectralParams (b, ix.spec);
+
+    // ---------------- additions: registered last, so every earlier parameter keeps its place ----------------
+    auto& vx = ix.vx;
+    b.voice = true;
+    b.group = "VOICE";
+    vx.amp       = b.F ("voice_amp", "Voice Level", 0, 1, 1, Disp::Percent);
+    vx.pan       = b.F ("voice_pan", "Voice Pan", -1, 1, 0, Disp::Pan);
+    vx.pitch     = b.F ("voice_pitch", "Voice Pitch", -48, 48, 0, Disp::Semitones);
+    vx.velLinear = b.B ("vel_linear", "Linear Velocity", false);
+    for (int e = 0; e < kNumEnvs; ++e)
+        vx.envExp[(size_t) e] = b.B ("env" + juce::String (e + 1) + "_exp", "Env " + juce::String (e + 1) + " Exponential", false);
+    for (int f = 0; f < kNumFilters; ++f)
+        vx.filtShift[(size_t) f] = b.F ("filt" + juce::String (f + 1) + "_shift", "Filter " + juce::String (f + 1) + " Shift", -120, 120, 0, Disp::Semitones);
+    for (int o = 0; o < kNumOsc; ++o)
+    {
+        const auto oi = (size_t) o;
+        const juce::String letter = juce::String::charToString ((juce::juce_wchar) ('A' + o));
+        const juce::String p = "osc" + letter + "_", n = "Osc " + letter + " ";
+        b.group = "OSC " + letter;
+        juce::StringArray sources = Choices::warpSources();
+        sources.add ("Same");
+        vx.warpSrc2[oi]     = b.C (p + "mod_src2", n + "Warp 2 Source", sources, 7);
+        vx.smpStart[oi]     = b.F (p + "smp_start", n + "Sample Start", 0, 1, 0, Disp::Percent);
+        vx.smpEnd[oi]       = b.F (p + "smp_end", n + "Sample End", 0, 1, 1, Disp::Percent);
+        vx.smpLoop[oi]      = b.C (p + "smp_loop", n + "Sample Loop", juce::StringArray { "Off", "Forward", "Ping-Pong" }, 0);
+        vx.smpLoopStart[oi] = b.F (p + "smp_lstart", n + "Loop Start", 0, 1, 0, Disp::Percent);
+        vx.smpLoopEnd[oi]   = b.F (p + "smp_lend", n + "Loop End", 0, 1, 1, Disp::Percent);
+        vx.smpFade[oi]      = b.F (p + "smp_fade", n + "Loop Crossfade", 0, 1, 0, Disp::Percent);
+        vx.smpRoot[oi]      = b.F (p + "smp_root", n + "Sample Root", 0, 127, 60, Disp::Plain, -1.0e9f, false);
+        vx.smpTrack[oi]     = b.B (p + "smp_track", n + "Sample Tracking", true);
+        vx.smpReverse[oi]   = b.B (p + "smp_reverse", n + "Sample Reverse", false);
+    }
+    b.voice = false;
+    for (int f = kNumFxFirst; f < kNumFx; ++f) addFx (f);
+    b.group = "FX FILTER";
+    ix.fx[fxFilter].p[5] = b.F ("fx_filter_shift", "Filter Shift", -120, 120, 0, Disp::Semitones);
+    ix.fx[fxFilter].numP = 6;
+    for (int f : { fxOtt, fxOtt2, fxOtt3, fxOtt4, fxOtt5 })
+    {
+        const juce::String p = "fx_" + ids[f] + "_";
+        const juce::String n = fxPrefix (f);
+        b.group = "FX " + names[f];
+        auto& x = ix.fx[(size_t) f];
+        auto P = [&] (int index) { x.p[(size_t) x.numP++] = index; };
+        P (b.C (p + "mode", n + "Mode", juce::StringArray { "Classic", "Adjustable" }, 0));
+        P (b.F (p + "thresh", n + "Threshold", -80, 0, -29, Disp::Db));
+        P (b.F (p + "tlow", n + "Low Threshold", -24, 24, -4, Disp::Db));
+        P (b.F (p + "thigh", n + "High Threshold", -24, 24, -4.5f, Disp::Db));
+        P (b.F (p + "range", n + "Range", 0, 48, 12.5f, Disp::Db));
+        P (b.F (p + "attack", n + "Attack", 0.1f, 200, 2.5f, Disp::Ms, 10.0f));
+        P (b.F (p + "release", n + "Release", 1, 1000, 100, Disp::Ms, 100.0f));
+    }
+    b.voice = true;
+    for (int s = 0; s < 9; ++s)
+    {
+        const auto si = (size_t) s;
+        const juce::String letter = juce::String::charToString ((juce::juce_wchar) ('A' + s)), number (s - 5);
+        const juce::String p = s < 4 ? "osc" + letter + "_" : (s == 4 ? juce::String ("sub_") : (s == 5 ? juce::String ("noise_") : "filt" + number + "_"));
+        const juce::String n = s < 4 ? "Osc " + letter + " " : (s == 4 ? juce::String ("Sub ") : (s == 5 ? juce::String ("Noise ") : "Filter " + number + " "));
+        b.group = "SENDS";
+        vx.main[si]  = b.F (p + "main", n + "Main", 0, 1, 1, Disp::Percent);
+        vx.sendA[si] = b.F (p + "send_a", n + "Send A", 0, 1, 0, Disp::Percent);
+        vx.sendB[si] = b.F (p + "send_b", n + "Send B", 0, 1, 0, Disp::Percent);
+        if (s < 6) vx.split[si] = b.F (p + "split", n + "Split", 0, 1, 0, Disp::Percent);
+    }
+    for (int o = 0; o < kNumOsc; ++o)
+    {
+        const juce::String letter = juce::String::charToString ((juce::juce_wchar) ('A' + o));
+        b.group = "OSC " + letter;
+        vx.smpSlice[(size_t) o] = b.C ("osc" + letter + "_smp_slice", "Osc " + letter + " Slices", juce::StringArray { "Off", "Slice", "To End" }, 0);
+        vx.keyLo[(size_t) o] = b.F ("osc" + letter + "_key_lo", "Osc " + letter + " Lowest Key", 0, 127, 0, Disp::Plain, -1.0e9f, false);
+        vx.keyHi[(size_t) o] = b.F ("osc" + letter + "_key_hi", "Osc " + letter + " Highest Key", 0, 127, 127, Disp::Plain, -1.0e9f, false);
+        vx.smpZone[(size_t) o] = b.F ("osc" + letter + "_smp_zone", "Osc " + letter + " Zone Shift", -48, 48, 0, Disp::Semitones, -1.0e9f, false);
+        vx.grPlay[(size_t) o] = b.C ("osc" + letter + "_gr_play", "Osc " + letter + " Playback", juce::StringArray { "Cloud", "Scan", "Stretch" }, 0);
+        vx.octStep[(size_t) o] = b.F ("osc" + letter + "_oct_step", "Osc " + letter + " Octave Steps", -8, 8, 0, Disp::Plain);
+        vx.semiStep[(size_t) o] = b.F ("osc" + letter + "_semi_step", "Osc " + letter + " Semitone Steps", -24, 24, 0, Disp::Plain);
+    }
+    b.group = "SUB";
+    vx.subCoarse = b.F ("sub_coarse", "Sub Coarse", -48, 48, 0, Disp::Semitones);
+    b.voice = false;
+    for (int f = 0; f < kNumFx; ++f)
+    {
+        const juce::String p = "fx_" + ids[f] + "_";
+        const juce::String n = fxPrefix (f);
+        b.group = "FX " + names[f];
+        auto& x = ix.fx[(size_t) f];
+        auto P = [&] (int index) { x.p[(size_t) x.numP++] = index; };
+        switch (fxBase (f))
+        {
+            case fxUtility:
+                P (b.F (p + "level", n + "Level", 0, 1, 1, Disp::Percent));
+                break;
+            case fxAtmos:
+                P (b.C (p + "blend", n + "Blend", juce::StringArray { "Send", "Crossfade" }, 0));
+                break;
+            case fxDelay:
+                P (b.C (p + "blend", n + "Blend", juce::StringArray { "Send", "Crossfade" }, 0));
+                P (b.F (p + "ratio", n + "Right Time", 0.25f, 4, 1, Disp::Ratio, 1.0f));
+                break;
+            case fxChorus:
+                P (b.I (p + "voices", n + "Voices", 0, 8, 0));
+                break;
+            case fxEq:
+                P (b.C (p + "a_type", n + "Band A", juce::StringArray { "Off", "Low Shelf", "Peak", "Low Cut" }, 0));
+                P (b.F (p + "a_freq", n + "A Freq", 20, 20000, 200, Disp::Hz, 1000.0f));
+                P (b.F (p + "a_gain", n + "A Gain", -24, 24, 0, Disp::Db));
+                P (b.F (p + "a_q", n + "A Q", 0.05f, 20, 0.7f, Disp::Plain, 1.0f));
+                P (b.C (p + "b_type", n + "Band B", juce::StringArray { "Off", "High Shelf", "Peak", "High Cut" }, 0));
+                P (b.F (p + "b_freq", n + "B Freq", 20, 20000, 2000, Disp::Hz, 1000.0f));
+                P (b.F (p + "b_gain", n + "B Gain", -24, 24, 0, Disp::Db));
+                P (b.F (p + "b_q", n + "B Q", 0.05f, 20, 0.7f, Disp::Plain, 1.0f));
+                P (b.F (p + "mix", n + "Mix", 0, 1, 1, Disp::Percent));
+                break;
+            default: break;
+        }
+    }
+    for (int f = 0; f < kNumFx; ++f)
+    {
+        b.group = "FX " + names[f];
+        ix.fx[(size_t) f].chain = b.C ("fx_" + ids[f] + "_chain", fxPrefix (f) + "Chain",
+                                       juce::StringArray { "Main", "A", "B" }, 0);
+    }
+    b.group = "GLOBAL";
+    vx.oscFine = b.B ("osc_fine", "Full Range Oscillators", false);
+    b.voice = true;
+    for (int i = 0; i < kNumLfos; ++i)
+    {
+        b.group = "LFO " + juce::String (i + 1);
+        vx.lfoSpeed[(size_t) i] = b.F ("lfo" + juce::String (i + 1) + "_speed", "LFO " + juce::String (i + 1) + " Sync Speed", 0.1f, 10.0f, 1.0f, Disp::Ratio, 1.0f);
+    }
+    b.voice = false;
 }
 
 const ParamRegistry& ParamRegistry::get()

@@ -456,8 +456,8 @@ public:
         if (v == 6)
         {
             auto& labPage = static_cast<LabPage&> (*pages[6]);
-            labPage.start();
-            while (labPage.busy()) { juce::Thread::sleep (5); labPage.refresh(); }
+            labPage.evolveCurrent();
+            while (proc.lab.busy()) { juce::Thread::sleep (5); labPage.refresh(); }
         }
        #endif
         if (v == kNumTabs) setCosmos (true);
@@ -528,8 +528,8 @@ private:
 
     void step (int d)
     {
-        if (proc.currentFactoryIndex < 0) loadFactory (d > 0 ? 0 : -1);
-        else loadFactory (proc.currentFactoryIndex + d);
+        browser->step (d);
+        presetBtn.repaint();
     }
 
     void refreshMacroNames()

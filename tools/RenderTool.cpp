@@ -8,6 +8,12 @@
 #include "ui/KnobRenderer.h"
 #include "ui/Browser.h"
 #include "ui/LabPage.h"
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#endif
 
 using namespace planets;
 
@@ -268,6 +274,10 @@ juce::AudioBuffer<float> render (PlanetsProcessor& proc, const std::vector<Note>
 }
 }
 
+#if __has_include("DevTools.h")
+ #include "DevTools.h"      // local helpers, not part of the project
+#endif
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -275,6 +285,10 @@ int main (int argc, char* argv[])
     for (int i = 1; i < argc; ++i) args.add (argv[i]);
     const juce::String cmd = args.isEmpty() ? "analyze" : args[0];
     const double sr = 48000.0;
+
+   #if __has_include("DevTools.h")
+    if (const int code = devTools (cmd, args); code >= 0) return code;
+   #endif
 
     auto proc = std::make_unique<PlanetsProcessor>();
     proc->setPlayConfigDetails (0, 2, sr, 512);
@@ -327,18 +341,96 @@ int main (int argc, char* argv[])
         };
         auto* labPage = dynamic_cast<LabPage*> (targetAt (800,300));
         if (labPage == nullptr || labPage != targetAt (250,570) || labPage != targetAt (80,480)) return 1;
-        if (labPage->isInterestedInFileDrag ({}) || labPage->isInterestedInFileDrag ({ files[0], files[0] })
-            || labPage->isInterestedInFileDrag ({ files[0] + ".mid" })) return 2;
+        if (labPage->isInterestedInFileDrag ({}) || labPage->isInterestedInFileDrag ({ files[0] + ".mid" })
+            || ! labPage->isInterestedInFileDrag ({ files[0], files[0] })) return 2;
+        auto& lab = proc->lab;
         labPage->fileDragEnter (files,800,300);
         labPage->fileDragExit (files);
-        if (labPage->busy()) return 3;
+        if (lab.busy()) return 3;
         labPage->filesDropped (files,250,510);
-        if (! labPage->busy() || labPage->isInterestedInFileDrag (files)) return 4;
-        if (! waitFor ([&] { labPage->refresh(); return ! labPage->busy(); })) return 5;
-        if (labPage->resultCount() != 4 || proc->currentPresetName != "Init") return 6;
+        if (! lab.listBusy() || ! labPage->isInterestedInFileDrag (files)) return 4;
+        if (! waitFor ([&] { labPage->refresh(); return ! lab.busy(); })) return 5;
+        if (lab.results.size() != 4 || proc->currentPresetName != "Init") return 6;
         std::puts ("Lab matched four sounds without loading a preset");
+
+        // several sounds at once fill the morph slots, one after another, and a fifth is refused
+        labPage->filesDropped ({ files[0], files[0], files[0] },800,300);
+        if (lab.slot (0).waiting.isEmpty() || lab.slot (2).waiting.isEmpty() || lab.results.size() != 4) return 13;
+        labPage->filesDropped (files,100,194+38*3+10);
+        if (lab.slot (3).waiting.isEmpty()) return 14;
+        labPage->filesDropped ({ files[0], files[0] },800,300);
+        if (! waitFor ([&] { labPage->refresh(); return ! lab.busy(); })) return 15;
+        if (lab.filledSlots().size() != 4 || proc->currentPresetName != "Init") return 16;
+        std::puts ("Four dropped sounds are ready to morph");
+
+        // capture a sound, move away, and come back to it by clicking its slot
+        const auto src = juce::Desktop::getInstance().getMainMouseSource();
+        auto click = [&] (juce::Point<float> at)
+        {
+            labPage->mouseDown (juce::MouseEvent (src, at, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, labPage, labPage, juce::Time::getCurrentTime(),
+                                                  at, juce::Time::getCurrentTime(), 1, false));
+        };
+        auto press = [&] (const juce::String& name, int number)
+        {
+            for (auto* c : labPage->getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == name && number-- == 0) { b->onClick(); return true; }
+            return false;
+        };
+        const juce::Point<float> slotA (100, 204), slotB (100, 242);
+        proc->applyPreset (factoryPresets[4]);
+        if (! press ("Capture", 0)) return 17;
+        const auto captured = proc->captureState ("x", "Keys").values;
+        proc->applyPreset (factoryPresets[9]);
+        if (! press ("Capture", 1)) return 18;
+        editor.showScreenshotView (0);          // leaving the page and coming back must not touch the slots
+        proc->applyPreset (factoryPresets[12]);
+        editor.showScreenshotView (6);
+        if (lab.slot (0).sound.name != factoryPresets[4].name || lab.slot (1).sound.name != factoryPresets[9].name) return 19;
+        click (slotA);
+        if (proc->currentPresetName != factoryPresets[4].name || proc->captureState ("x", "Keys").values != captured) return 20;
+        click (slotB);
+        if (proc->currentPresetName != factoryPresets[9].name) return 21;
+        click (slotA);
+        if (proc->currentPresetName != factoryPresets[4].name) return 22;
+        std::puts ("Captured sounds come back when their slot is clicked");
+        lab.mix = 1.0f / 6;
+        if (lab.blend().name != factoryPresets[4].name + " + " + factoryPresets[9].name || lab.mixLabel() != "A 50  B 50") return 23;
+
+        // the slots are saved with the project and can be cleared one by one
+        juce::MemoryBlock state;
+        proc->getStateInformation (state);
+        for (int i = 0; i < 4; ++i) lab.clearSlot (i);
+        if (! lab.filledSlots().empty()) return 24;
+        proc->setStateInformation (state.getData(), (int) state.getSize());
+        if (lab.filledSlots().size() != 4 || lab.slot (1).sound.name != factoryPresets[9].name) return 25;
+        lab.clearSlot (1);
+        if (lab.filledSlots() != std::vector<int> { 0, 2, 3 }) return 26;
+        lab.match (juce::File (files[0]), proc->captureState ("x", "Keys"));
+        lab.clearResults();
+        if (lab.listBusy() || lab.source.isNotEmpty() || ! waitFor ([&] { lab.poll(); return ! lab.busy(); }) || ! lab.results.empty()) return 27;
+        std::puts ("Slots and results clear and survive saving");
+        // full screen fills the plugin window and nothing more, and Escape leaves it
+        editor.showScreenshotView (7);
+        std::function<juce::TextButton* (juce::Component&, const juce::String&)> named = [&] (juce::Component& c, const juce::String& text) -> juce::TextButton*
+        {
+            if (auto* b = dynamic_cast<juce::TextButton*> (&c); b != nullptr && b->getButtonText() == text) return b;
+            for (auto* child : c.getChildren())
+                if (auto* found = named (*child, text)) return found;
+            return nullptr;
+        };
+        auto* expand = named (editor, "Full screen");
+        if (expand == nullptr || expand->onClick == nullptr) return 30;
+        const int windows = juce::Desktop::getInstance().getNumComponents();
+        expand->onClick();
+        auto* main = expand->getParentComponent()->getParentComponent();
+        juce::Component* cover = nullptr;       // the topmost visible child has to be the full screen view
+        for (auto* child : main->getChildren()) if (child->isVisible()) cover = child;
+        if (cover == nullptr || cover->getBounds() != main->getLocalBounds() || juce::Desktop::getInstance().getNumComponents() != windows) return 31;
+        if (! cover->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)) || cover->isVisible()) return 32;
+        std::printf ("Full screen covers the plugin window (%d x %d) and closes\n", cover->getWidth(), cover->getHeight());
+        proc->initSound();
         editor.showScreenshotView (0);
-        for (int mode : { engAnalog, engGranular, engWavetable, engSpectral })
+        for (int mode : { engAnalog, engGranular, engSample, engWavetable, engSpectral })
         {
             auto* param = proc->apvts.getParameter ("oscA_engine");
             param->setValueNotifyingHost (param->convertTo0to1 ((float) mode));
@@ -346,6 +438,7 @@ int main (int argc, char* argv[])
             auto* display = targetAt (570,200);
             if (mode == engAnalog) { if (display != nullptr) return 7; continue; }
             if (display == nullptr) return 8;
+            if (mode == engSample) proc->apvts.getParameter ("oscA_gr_src")->setValueNotifyingHost (1.0f);
             display->fileDragEnter (files,100,80);
             display->filesDropped (files,100,80);
             if (mode == engGranular)
@@ -354,6 +447,12 @@ int main (int argc, char* argv[])
                 if (proc->engine.getUserSamplePath (0) != files[0] || proc->engine.getUserSample (1) != nullptr
                     || proc->apvts.getRawParameterValue ("oscA_gr_src")->load() != 0) return 10;
                 std::puts ("Granular loaded the sample into oscillator A");
+            }
+            else if (mode == engSample)
+            {
+                if (! waitFor ([&] { return proc->apvts.getRawParameterValue ("oscA_gr_src")->load() == 0; })) return 28;
+                if (proc->engine.getUserSamplePath (0) != files[0]) return 29;
+                std::puts ("Sample drop passed");
             }
             else
             {
@@ -562,6 +661,81 @@ int main (int argc, char* argv[])
         return 0;
     }
 
+    if (cmd == "packs")
+    {
+        // how long the installed packs take: read once, read again, and switching to each of their sounds
+        if (args.size() > 1 && args[1] == "time")
+        {
+            auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto all = PresetLibrary::loadPacks (PresetLibrary::packFolder());
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+            PresetLibrary::loadPacks (PresetLibrary::packFolder());
+            const auto t2 = juce::Time::getMillisecondCounterHiRes();
+            std::printf ("%d sounds: first read %.0f ms, again %.1f ms\n", (int) all.size(), t1 - t0, t2 - t1);
+            std::vector<std::pair<double, juce::String>> times;
+            for (size_t i = 0; i < all.size(); i += (size_t) juce::jmax (1, args[2].getIntValue()))
+            {
+                t0 = juce::Time::getMillisecondCounterHiRes();
+                proc->applyPreset (all[i]);
+                times.push_back ({ juce::Time::getMillisecondCounterHiRes() - t0, all[i].pack + ":" + all[i].name });
+                for (int o = 0; o < kNumOsc; ++o)
+                    if (all[i].samplePaths[(size_t) o].isNotEmpty() && proc->engine.getUserSample (o) == nullptr)
+                        std::printf ("sample not loaded: %s\n", (all[i].name + " " + all[i].samplePaths[(size_t) o]).toRawUTF8());
+                for (int wait = 0; wait < 4000; wait += 5)
+                {
+                    bool loading = false;
+                    for (auto& s : proc->engine.imports.status) loading = loading || s.load() == 1;
+                    if (! loading) break;
+                    juce::Thread::sleep (5);
+                }
+                for (int k = 0; k < 8; ++k)
+                    if (all[i].tablePaths[(size_t) k].isNotEmpty() && proc->engine.imports.status[k].load() < 0)
+                        std::printf ("table not loaded: %s\n", (all[i].name + " " + all[i].tablePaths[(size_t) k]).toRawUTF8());
+            }
+            // "packs time <step> load": a three-note chord with every sound, as a share of real time
+            std::vector<std::pair<float, juce::String>> loads;
+            for (size_t i = 0; args.contains ("load") && i < all.size(); i += (size_t) juce::jmax (1, args[2].getIntValue()))
+            {
+                proc->applyPreset (all[i]);
+                proc->reset();
+                float cpu = 0;
+                const auto audio = render (*proc, { { 0.0, 1.5, 48, 0.8f }, { 0.0, 1.5, 55, 0.8f }, { 0.0, 1.5, 63, 0.8f } }, 2.0, sr, cpu);
+                const auto s = analyse (audio, sr, 1.5);
+                if (s.bad || s.peakDb > 6.0f) std::printf ("check: %s peak %.1f dB%s\n", all[i].name.toRawUTF8(), s.peakDb, s.bad ? " BAD NUMBERS" : "");
+                loads.push_back ({ cpu, all[i].pack + ":" + all[i].name });
+            }
+            std::sort (loads.rbegin(), loads.rend());
+            if (! loads.empty()) std::printf ("load: median %.3f\n", loads[loads.size() / 2].first);
+            for (size_t i = 0; i < juce::jmin ((size_t) 12, loads.size()); ++i) std::printf ("  %.3f  %s\n", loads[i].first, loads[i].second.toRawUTF8());
+            std::sort (times.rbegin(), times.rend());
+            std::printf ("switching: median %.1f ms\n", times[times.size() / 2].first);
+            for (size_t i = 0; i < juce::jmin ((size_t) 8, times.size()); ++i) std::printf ("  %.0f ms  %s\n", times[i].first, times[i].second.toRawUTF8());
+            return 0;
+        }
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("Planets-" + juce::Uuid().toString());
+        std::vector<const Preset*> chosen;
+        for (const auto& p : factoryPresets) chosen.push_back (&p);
+        if (PresetLibrary::createPack (dir, "Library", chosen).failed()
+            || PresetLibrary::createPack (dir, "Library", chosen).wasOk()
+            || PresetLibrary::createPack (dir, "../Escape", chosen).wasOk()
+            || PresetLibrary::createPack (dir, "Empty", {}).wasOk()) return 31;
+        const auto restored = PresetLibrary::loadPacks (dir);
+        if (restored.size() != chosen.size()) return 32;
+        for (size_t i = 0; i < restored.size(); ++i)
+        {
+            const auto& p = restored[i];
+            if (p.editable() || p.name != chosen[i]->name || p.category != chosen[i]->category
+                || p.planet != chosen[i]->planet || resolvePresetValues (p) != resolvePresetValues (*chosen[i])
+                || PresetLibrary::keyFor (p) == PresetLibrary::keyFor (*chosen[i])
+                || PresetLibrary::deleteUserPreset (p)) return 33;
+        }
+        dir.getChildFile ("Library.planetspack").deleteFile();
+        dir.deleteFile();
+        std::printf ("Round trip passed for %d presets\n", (int) restored.size());
+        return 0;
+    }
+
     if (cmd == "preview")
     {
         std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -657,8 +831,8 @@ int main (int argc, char* argv[])
             PresetBrowser br (*proc);
             br.setBounds (0, 0, 1280, 668);
             br.setVisible (true);
-            br.refresh();
-            auto* rowComp = br.getComponentAt (400, 110);
+            for (int k = 0; k < 40; ++k) br.refresh();   // draw the planet thumbnails first: they are slow once
+            auto* rowComp = br.getComponentAt (400, 165);
             const auto src = juce::Desktop::getInstance().getMainMouseSource();
             auto ev = [&] (juce::Component* c)
             {
@@ -739,9 +913,16 @@ int main (int argc, char* argv[])
                 if (auto os = f.createOutputStream()) png.writeImageToStream (br.createComponentSnapshot (br.getLocalBounds()), *os);
                 std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
             };
-            br.setTab (PresetBrowser::tabFavorites);
+            for (auto& pack : PresetLibrary::packs (PresetLibrary::packFolder()))
+            {
+                br.setBank (PresetBrowser::Bank::pack, pack->name);
+                snap ("browser_" + pack->label().replaceCharacter (' ', '_'));
+            }
+            br.setBank (PresetBrowser::Bank::all);
+            snap ("browser_all");
+            br.setBank (PresetBrowser::Bank::favorites);
             snap ("browser_favorites");
-            br.setTab (PresetBrowser::tabUser);
+            br.setBank (PresetBrowser::Bank::user);
             snap ("browser_user");
             for (auto* c : br.getChildren())
                 if (auto* btn = dynamic_cast<juce::TextButton*> (c))
@@ -822,6 +1003,19 @@ int main (int argc, char* argv[])
         const float shotScale = args.size() > 4 ? (float) args[4].getDoubleValue() : 1.0f;
         proc->applyPreset (presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, presetIdx)]);
         proc->currentFactoryIndex = juce::jlimit (0, (int) presets.size() - 1, presetIdx);
+        // "<pack>:<preset name>" takes a sound from a pack
+        if (args.size() > 2 && args[2].containsChar (':'))
+            for (auto& p : PresetLibrary::loadPacks (PresetLibrary::packFolder()))
+                if (p.pack == args[2].upToFirstOccurrenceOf (":", false, false) && p.name == args[2].fromFirstOccurrenceOf (":", false, false))
+                {
+                    proc->applyPreset (p);
+                    proc->currentFactoryIndex = -1;
+                    break;
+                }
+        for (int i = 0; i < 3; ++i)      // the Lab page with something in it
+            for (auto& p : factoryPresets)
+                if (p.name == juce::StringArray { "Saturn Rings Pad", "Golden Ring Lead", "Cosmic Organ" }[i]) proc->lab.put (i, p);
+        proc->lab.mix = 0.18f;
         proc->uiScale = 1.0f;
         proc->themeIndex.store (args.size() > 3 ? args[3].getIntValue() : 0);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());

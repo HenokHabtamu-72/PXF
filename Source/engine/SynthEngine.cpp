@@ -257,6 +257,20 @@ void SynthEngine::reset() noexcept
     for (auto& n : display.noteOn) n.store (false);
 }
 
+void SynthEngine::reseed (uint32_t seed) noexcept
+{
+    auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return Rng { seed }; };
+    rng = next();
+    for (auto& v : voices)
+    {
+        v.rng = next();
+        v.noise.rng = next();
+        for (auto& o : v.osc) o.rng = next();
+        for (auto& l : v.lfo) l.rng = next();
+    }
+    for (auto& l : globalLfo) l.rng = next();
+}
+
 void SynthEngine::allNotesOff() noexcept
 {
     for (auto& v : voices)
@@ -337,6 +351,7 @@ void SynthEngine::prepareMatrix() noexcept
 
     numDests = 0;
     numAct = 0;
+    audioMods = false;
     for (int i = 0; i < kNumSlots; ++i)
     {
         const auto m = matrix.get (i);
@@ -351,6 +366,7 @@ void SynthEngine::prepareMatrix() noexcept
         }
         act[(size_t) numAct++] = { m.src, juce::jlimit (0, kNumModSrc - 1, m.aux), d, m.amount, m.curve, m.bipolar,
                                    reg.def (m.dest).voiceLevel };
+        if (reg.def (m.dest).voiceLevel && (m.src >= msAudioA || m.aux >= msAudioA)) audioMods = true;
     }
 
     for (int k = 0; k < numDests; ++k)
@@ -503,6 +519,7 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, float fromPitch) no
     v.targetPitch = (float) note;
     v.fade = 1.0f;
     v.fadeStep = 0.0f;
+    v.outL = v.outR = -1.0f;
 
     const float analog = base[(size_t) ix.g.analog];
     for (int o = 0; o < kNumOsc; ++o) v.analogPitch[o] = v.rng.nextBi() * analog * 0.15f;
@@ -515,7 +532,7 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, float fromPitch) no
         const auto& ei = ix.env[(size_t) e];
         auto b = [&] (int i) { return base[(size_t) i]; };
         v.env[e].set (b (ei.delay), b (ei.attack), b (ei.hold), b (ei.decay), b (ei.sustain), b (ei.release),
-                      b (ei.aCurve), b (ei.dCurve), b (ei.rCurve), sr);
+                      b (ei.aCurve), b (ei.dCurve), b (ei.rCurve), sr, b (ix.vx.envExp[(size_t) e]) >= 0.5f);
         v.env[e].noteOn (false);
     }
 
@@ -543,6 +560,8 @@ void SynthEngine::startVoice (Voice& v, int note, float vel, float fromPitch) no
         v.filt[f].reset();
         v.lastFc[f] = -1.0f;
     }
+    std::fill (std::begin (v.lastWave), std::end (v.lastWave), 0.0f);
+    std::fill (std::begin (v.lastFilt), std::end (v.lastFilt), 0.0f);
     for (auto& m : v.mono) std::fill (m, m + kBlock, 0.0f);
     for (auto& s : v.src) s = 0.0f;
 
@@ -833,7 +852,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
         const auto& li = ix.lfo[(size_t) l];
         if (gpv.geti (li.mode) != 0) continue;
         const bool sync = gpv.on (li.sync);
-        const double beats = TempoDiv::beats (gpv.geti (li.div));
+        const double beats = TempoDiv::beats (gpv.geti (li.div)) / syncSpeed (gpv.get (ix.vx.lfoSpeed[(size_t) l]));
         const double freq = sync ? host.bpm / 60.0 / beats : (double) gpv.get (li.rate);
         if (sync && host.playing)
         {
@@ -887,11 +906,14 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     // ---------------- voices ----------------
     std::fill (mixL, mixL + n, 0.0f);
     std::fill (mixR, mixR + n, 0.0f);
+    for (auto& chain : sendMix) for (auto& side : chain) std::fill (side, side + n, 0.0f);
     int sounding = 0, numNotes = 0;
     for (auto& v : voices)
     {
         if (! v.active) continue;
-        renderVoice (v, n);
+        if (audioMods) // the sound modulates itself: follow it in short steps
+            for (int at = 0; at < n && v.active; at += 4) renderVoice (v, std::min (4, n - at), at);
+        else renderVoice (v, n);
         ++sounding;
         if (v.active && ! v.released && ! v.stealing && numNotes < 8)
             noteHz[numNotes++] = noteToHz (v.pitch);
@@ -909,7 +931,7 @@ void SynthEngine::renderSubBlock (float* outL, float* outR, int n) noexcept
     ctx.playing = host.playing;
     ctx.noteHz = noteHz;
     ctx.numNotes = numNotes;
-    fx.process (mixL, mixR, n, gpv, ctx);
+    fx.process (mixL, mixR, n, gpv, ctx, sendMix);
 
     // ---------------- master + limiter ----------------
     const float masterDb = gpv.get (ix.g.master);
@@ -991,6 +1013,7 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     OscBlock b;
     b.engine = pv.geti (oi.engine);
     b.basic = wtBank->get (0);
+    b.fine = pv.on (reg.idx().vx.oscFine);
     if (b.engine == engWavetable || b.engine == engFm || b.engine == engSpectral)
         b.wt = lookup (pv.geti (oi.table));
     b.pos = pv.get (oi.pos);
@@ -998,8 +1021,8 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     b.warp1Amt = pv.get (oi.warp1Amt);
     b.warp2 = pv.geti (oi.warp2);
     b.warp2Amt = pv.get (oi.warp2Amt);
-    if (b.warp1Amt <= 0.0001f) b.warp1 = wOff;
-    if (b.warp2Amt <= 0.0001f) b.warp2 = wOff;
+    if (b.warp1Amt <= 0.0001f && ! warpActsAtZero (b.warp1)) b.warp1 = wOff;
+    if (b.warp2Amt <= 0.0001f && ! warpActsAtZero (b.warp2)) b.warp2 = wOff;
     b.level = pv.get (oi.level);
     b.pan = pv.get (oi.pan);
     b.uni = pv.geti (oi.uni);
@@ -1037,7 +1060,77 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
         b.grShape = pv.get (oi.grShape);
         b.grReverse = pv.get (oi.grReverse);
         b.grStereo = pv.get (oi.grStereo);
+        if (b.grain != nullptr && ! b.grain->zones.empty())
+        {
+            const auto* z = b.grain->zoneFor (v.note, (int) std::lround (v.vel * 127.0f));
+            if (z != nullptr) b.grain = z->source.get(); else b.level = 0.0f;
+        }
     }
+    if (b.engine == engGranular && (b.grPlay = pv.geti (reg.idx().vx.grPlay[(size_t) o])) > 0)
+    {
+        const auto& vx = reg.idx().vx;
+        const auto oo = (size_t) o;
+        b.smpStart = pv.get (vx.smpStart[oo]);
+        b.smpEnd = pv.get (vx.smpEnd[oo]);
+        b.smpLoop = pv.geti (vx.smpLoop[oo]);
+        b.smpLoopStart = pv.get (vx.smpLoopStart[oo]);
+        b.smpLoopEnd = pv.get (vx.smpLoopEnd[oo]);
+        b.smpRoot = pv.get (vx.smpRoot[oo]) + (b.grain != nullptr ? b.grain->rootNote - 60.0f : 0.0f);
+        b.smpTrack = pv.on (vx.smpTrack[oo]);
+        b.smpReverse = pv.on (vx.smpReverse[oo]);
+    }
+    if (b.engine == engSample)
+    {
+        const auto& vx = reg.idx().vx;
+        const auto oo = (size_t) o;
+        const int src = pv.geti (oi.grSrc);
+        b.grain = src == 0 ? userSample[oo].load (std::memory_order_acquire) : grBank->get (src);
+        b.smpStart = pv.get (vx.smpStart[oo]);
+        b.smpEnd = pv.get (vx.smpEnd[oo]);
+        b.smpLoop = pv.geti (vx.smpLoop[oo]);
+        b.smpLoopStart = pv.get (vx.smpLoopStart[oo]);
+        b.smpLoopEnd = pv.get (vx.smpLoopEnd[oo]);
+        b.smpFade = pv.get (vx.smpFade[oo]);
+        b.smpRoot = pv.get (vx.smpRoot[oo]);
+        b.smpTrack = pv.on (vx.smpTrack[oo]);
+        b.smpReverse = pv.on (vx.smpReverse[oo]);
+        if (b.grain != nullptr && ! b.grain->zones.empty())
+        {
+            // a multisampled instrument: the key and velocity choose the recording
+            const float vel = v.vel;
+            if (const auto* z = b.grain->zoneFor (v.note + (int) std::lround (12.0f * pv.get (oi.oct) + pv.get (oi.semi) + pv.get (vx.smpZone[oo])), (int) std::lround (vel * 127.0f)))
+            {
+                b.grain = z->source.get();
+                b.smpRoot += b.grain->rootNote - 60.0f;
+                b.level *= z->gain * (1.0f - z->velTrack * (1.0f - vel * vel));
+                if (b.smpLoop == 0 && z->loopEnd > z->loopStart)
+                {
+                    b.smpLoop = 1;
+                    b.smpLoopStart = z->loopStart;
+                    b.smpLoopEnd = z->loopEnd;
+                    b.smpFade = z->loopFade;
+                }
+            }
+            else b.level = 0.0f;
+        }
+        if (const int slice = pv.geti (vx.smpSlice[oo]); slice > 0 && b.grain != nullptr && ! b.grain->slices.empty())
+        {
+            // each key from the root up plays the next slice at its own speed
+            const auto& cuts = b.grain->slices;
+            const int k = v.note - (int) std::lround (b.smpRoot), count = (int) cuts.size();
+            const float last = (float) std::max (1, b.grain->length() - 1);
+            if (k < 0 || k >= count) b.level = 0.0f;
+            else
+            {
+                b.smpStart = (float) cuts[(size_t) k] / last;
+                b.smpEnd = slice == 1 && k + 1 < count ? (float) cuts[(size_t) (k + 1)] / last : 1.0f;
+            }
+            b.smpLoop = 0;
+            b.smpTrack = false;
+        }
+    }
+    if (const auto& vx = reg.idx().vx; (float) v.note < pv.get (vx.keyLo[(size_t) o]) || (float) v.note > pv.get (vx.keyHi[(size_t) o]))
+        b.level = 0.0f;
     b.velocity = v.vel;
     b.note = v.note;
     if (b.engine == engModal)
@@ -1052,7 +1145,7 @@ OscBlock SynthEngine::makeOscBlock (const ParamView& pv, const Voice& v, int o) 
     return b;
 }
 
-void SynthEngine::renderVoice (Voice& v, int n) noexcept
+void SynthEngine::renderVoice (Voice& v, int n, int at) noexcept
 {
     const auto& ix = reg.idx();
     const float dt = (float) n / sr;
@@ -1089,7 +1182,8 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
     {
         const auto& ei = ix.env[(size_t) e];
         v.env[e].set (vpv.get (ei.delay), vpv.get (ei.attack), vpv.get (ei.hold), vpv.get (ei.decay), vpv.get (ei.sustain),
-                      vpv.get (ei.release), vpv.get (ei.aCurve), vpv.get (ei.dCurve), vpv.get (ei.rCurve), sr);
+                      vpv.get (ei.release), vpv.get (ei.aCurve), vpv.get (ei.dCurve), vpv.get (ei.rCurve), sr,
+                      vpv.on (ix.vx.envExp[(size_t) e]));
     }
     for (int i = 0; i < n; ++i) ampBuf[i] = v.env[0].next();
     s[msEnv1] = ampBuf[n - 1];
@@ -1106,7 +1200,7 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
             continue;
         }
         const bool sync = vpv.on (li.sync);
-        const double freq = sync ? host.bpm / 60.0 / TempoDiv::beats (vpv.geti (li.div)) : (double) vpv.get (li.rate);
+        const double freq = sync ? host.bpm / 60.0 / TempoDiv::beats (vpv.geti (li.div)) * syncSpeed (vpv.get (ix.vx.lfoSpeed[(size_t) l])) : (double) vpv.get (li.rate);
         v.lfo[l].chaos = vpv.get (ix.modx.lfoChaos[(size_t) l]);
         s[msLfo1 + l] = v.lfo[l].advance (vpv.geti (li.type), lfoShapes.table (l), freq, dt, mode == 2, vpv.get (li.smooth));
         const float del = vpv.get (li.delay), rise = vpv.get (li.rise);
@@ -1115,6 +1209,8 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
     }
 
     modx.voiceSources (v.modv, s, gsrc, vpv, dt);
+    for (int k = 0; k < 6; ++k) s[msAudioA + k] = 0.5f + 0.5f * v.lastWave[k];
+    for (int k = 0; k < 2; ++k) s[msAudioFilt1 + k] = 0.5f + 0.5f * v.lastFilt[k];
 
     // ---------------- voice modulation ----------------
     std::fill (v.off, v.off + kNumSlots, 0.0f);
@@ -1122,7 +1218,7 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
     {
         const auto& sl = act[(size_t) a];
         if (! sl.voiceDest) continue;
-        float x = shapeSource (s[sl.src], sl.curve);
+        float x = sl.src >= msAudioA ? s[sl.src] : shapeSource (s[sl.src], sl.curve);
         if (sl.bipolar) x = 2.0f * x - 1.0f;
         if (sl.src >= msLfo1 && sl.src <= msLfo8) x *= v.lfoGain[sl.src - msLfo1];
         if (sl.aux != msNone) x *= s[sl.aux];
@@ -1143,23 +1239,71 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         }
     };
 
+    // where each source goes: its own route, a share to filter 2, and the two parallel effect chains
+    alignas (16) float sendL[2][kBlock];
+    alignas (16) float sendR[2][kBlock];
+    bool sent[2] = { false, false };
+    auto toSend = [&] (int c, const float* L, const float* R, float gain)
+    {
+        if (gain <= 0.0f) return;
+        if (! sent[c])
+        {
+            std::fill (sendL[c], sendL[c] + n, 0.0f);
+            std::fill (sendR[c], sendR[c] + n, 0.0f);
+            sent[c] = true;
+        }
+        for (int i = 0; i < n; ++i) { sendL[c][i] += L[i] * gain; sendR[c][i] += R[i] * gain; }
+    };
+    auto isPlain = [&] (int source)
+    {
+        const auto s = (size_t) source;
+        return vpv.get (ix.vx.main[s]) >= 1.0f && vpv.get (ix.vx.sendA[s]) <= 0.0f && vpv.get (ix.vx.sendB[s]) <= 0.0f
+               && (source >= 6 || vpv.get (ix.vx.split[s]) <= 0.0f);
+    };
+    auto distribute = [&] (int source, int route, const float* L, const float* R)
+    {
+        const auto s = (size_t) source;
+        const float level = vpv.get (ix.vx.main[s]);
+        const float share = route == 0 ? vpv.get (ix.vx.split[s]) : 0.0f;
+        const float a = level * (1.0f - share), b = level * share;
+        if (a > 0.0f)
+        {
+            useBus (route);
+            for (int i = 0; i < n; ++i) { busL[route][i] += L[i] * a; busR[route][i] += R[i] * a; }
+        }
+        if (b > 0.0f)
+        {
+            useBus (1);
+            for (int i = 0; i < n; ++i) { busL[1][i] += L[i] * b; busR[1][i] += R[i] * b; }
+        }
+        toSend (0, L, R, vpv.get (ix.vx.sendA[s]));
+        toSend (1, L, R, vpv.get (ix.vx.sendB[s]));
+    };
+    alignas (16) float partL[kBlock];
+    alignas (16) float partR[kBlock];
+
     const auto& g = ix.g;
     const float bendSemis = bendSmooth >= 0.0f ? bendSmooth * base[(size_t) g.pbUp] : bendSmooth * base[(size_t) g.pbDown];
-    const float voicePitch = v.pitch + bendSemis + base[(size_t) g.tune] * 0.01f;
+    const float voicePitch = v.pitch + bendSemis + base[(size_t) g.tune] * 0.01f + vpv.get (ix.vx.pitch);
     const Wavetable* basic = wtBank->get (0);
 
     // sub
     if (vpv.on (ix.sub.on))
     {
         const int oct = vpv.geti (ix.sub.oct);
-        Sub::render (v.sub, basic, vpv.geti (ix.sub.shape), noteToHz (voicePitch + (float) (oct - 2) * 12.0f), sr, n, v.mono[4]);
+        Sub::render (v.sub, basic, vpv.geti (ix.sub.shape), noteToHz (voicePitch + (float) (oct - 2) * 12.0f + vpv.get (reg.idx().vx.subCoarse)), sr, n, v.mono[4], vpv.on (reg.idx().vx.oscFine));
         const int route = juce::jlimit (0, 3, vpv.geti (ix.sub.route));
-        useBus (route);
         float gl, gr;
         panGains (vpv.get (ix.sub.pan), gl, gr);
         const float lvl = vpv.get (ix.sub.level);
         gl *= lvl; gr *= lvl;
-        for (int i = 0; i < n; ++i) { busL[route][i] += v.mono[4][i] * gl; busR[route][i] += v.mono[4][i] * gr; }
+        if (! isPlain (4))
+        {
+            for (int i = 0; i < n; ++i) { partL[i] = v.mono[4][i] * gl; partR[i] = v.mono[4][i] * gr; }
+            distribute (4, route, partL, partR);
+        }
+        else useBus (route);
+        if (isPlain (4)) for (int i = 0; i < n; ++i) { busL[route][i] += v.mono[4][i] * gl; busR[route][i] += v.mono[4][i] * gr; }
     }
     else std::fill (v.mono[4], v.mono[4] + n, 0.0f);
 
@@ -1170,12 +1314,17 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         Noise::render (v.noise, vpv.geti (ix.noise.type), vpv.get (ix.noise.color), noteToHz (60.0f + (voicePitch - 60.0f) * track),
                        sr, n, v.mono[5]);
         const int route = juce::jlimit (0, 3, vpv.geti (ix.noise.route));
-        useBus (route);
         float gl, gr;
         panGains (vpv.get (ix.noise.pan), gl, gr);
         const float lvl = vpv.get (ix.noise.level);
         gl *= lvl; gr *= lvl;
-        for (int i = 0; i < n; ++i) { busL[route][i] += v.mono[5][i] * gl; busR[route][i] += v.mono[5][i] * gr; }
+        if (! isPlain (5))
+        {
+            for (int i = 0; i < n; ++i) { partL[i] = v.mono[5][i] * gl; partR[i] = v.mono[5][i] * gr; }
+            distribute (5, route, partL, partR);
+        }
+        else useBus (route);
+        if (isPlain (5)) for (int i = 0; i < n; ++i) { busL[route][i] += v.mono[5][i] * gl; busR[route][i] += v.mono[5][i] * gr; }
     }
     else std::fill (v.mono[5], v.mono[5] + n, 0.0f);
 
@@ -1185,14 +1334,33 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         const auto& oi = ix.osc[(size_t) o];
         if (! vpv.on (oi.on)) { std::fill (v.mono[o], v.mono[o] + n, 0.0f); continue; }
         OscBlock ob = makeOscBlock (vpv, v, o);
-        ob.pitch = voicePitch + (float) vpv.geti (oi.oct) * 12.0f + (float) vpv.geti (oi.semi) + vpv.get (oi.fine) * 0.01f
+        // stepped modulation stays inside the range of the Octave and Semi knobs
+        const float oct = (float) vpv.geti (oi.oct), semi = (float) vpv.geti (oi.semi);
+        const float octs = juce::jlimit (std::min (-4.0f, oct), std::max (4.0f, oct), oct + std::floor (vpv.get (ix.vx.octStep[(size_t) o]) + 0.5f));
+        const float semis = juce::jlimit (std::min (-12.0f, semi), std::max (12.0f, semi), semi + std::floor (vpv.get (ix.vx.semiStep[(size_t) o]) + 0.5f));
+        ob.pitch = voicePitch + octs * 12.0f + semis + vpv.get (oi.fine) * 0.01f
                  + vpv.get (oi.coarse) + v.analogPitch[o];
         const int ms = vpv.geti (oi.modSrc);
         const float* modBuf = (ms >= 6 || ms == o || ms < 0) ? nullptr : v.mono[ms];
+        const int ms2 = vpv.geti (ix.vx.warpSrc2[(size_t) o]);
+        ob.mod2Own = ms2 < 7;
+        ob.mod2 = (ms2 >= 6 || ms2 == o || ms2 < 0) ? nullptr : v.mono[ms2];
         const int route = juce::jlimit (0, 3, vpv.geti (oi.route));
-        useBus (route);
-        Osc::render (v.osc[o], ob, sr, n, modBuf, busL[route], busR[route], v.mono[o]);
+        if (isPlain (o))
+        {
+            useBus (route);
+            Osc::render (v.osc[o], ob, sr, n, modBuf, busL[route], busR[route], v.mono[o]);
+        }
+        else
+        {
+            std::fill (partL, partL + n, 0.0f);
+            std::fill (partR, partR + n, 0.0f);
+            Osc::render (v.osc[o], ob, sr, n, modBuf, partL, partR, v.mono[o]);
+            distribute (o, route, partL, partR);
+        }
     }
+
+    for (int k = 0; k < 6; ++k) v.lastWave[k] = v.mono[k][n - 1];
 
     // ---------------- filters ----------------
     alignas (16) float outLb[kBlock];
@@ -1205,6 +1373,8 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         const auto& fi = ix.filt[(size_t) f];
         if (! vpv.on (fi.on)) return;
         float cutoff = vpv.get (fi.cutoff) * std::exp2 ((v.pitch - 60.0f) / 12.0f * vpv.get (fi.key)) * v.analogCut;
+        const float shift = vpv.get (ix.vx.filtShift[(size_t) f]);
+        if (shift != 0.0f) cutoff *= std::exp2 (shift / 12.0f);
         cutoff = clampf (cutoff, 16.0f, sr * 0.49f);
         const float start = v.lastFc[f] > 0.0f ? v.lastFc[f] : cutoff;
         v.lastFc[f] = cutoff;
@@ -1256,6 +1426,18 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         {
             for (int i = 0; i < n; ++i) { L[i] *= gain; R[i] *= gain; }
         }
+        if (f < 2) v.lastFilt[f] = 0.5f * (L[n - 1] + R[n - 1]);
+    };
+
+    // a filter's sends, then the level that carries on to the next filter or the output
+    auto leaveFilter = [&] (int f, float* L, float* R)
+    {
+        if (isPlain (6 + f)) return;
+        const auto s = (size_t) (6 + f);
+        toSend (0, L, R, vpv.get (ix.vx.sendA[s]));
+        toSend (1, L, R, vpv.get (ix.vx.sendB[s]));
+        const float level = vpv.get (ix.vx.main[s]);
+        for (int i = 0; i < n; ++i) { L[i] *= level; R[i] *= level; }
     };
 
     if (vpv.geti (g.filterMode) == 1)
@@ -1272,18 +1454,29 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
                 for (int i = 0; i < n; ++i) { accL[i] += busL[f][i]; accR[i] += busR[f][i]; }
                 any = true;
             }
-            if (any) runFilter (f, accL, accR);
+            if (! any) continue;
+            runFilter (f, accL, accR);
+            leaveFilter (f, accL, accR);
         }
         if (any)
             for (int i = 0; i < n; ++i) { outLb[i] += accL[i]; outRb[i] += accR[i]; }
     }
     else
     {
+        // modes 2-4 feed filter 2, filter 1, or both into filter 3
+        const int mode = vpv.geti (g.filterMode);
         for (int f = 0; f < kNumFilters; ++f)
         {
             if (! used[f]) continue;
             runFilter (f, busL[f], busR[f]);
-            for (int i = 0; i < n; ++i) { outLb[i] += busL[f][i]; outRb[i] += busR[f][i]; }
+            leaveFilter (f, busL[f], busR[f]);
+            if ((f == 0 && mode >= 3) || (f == 1 && (mode == 2 || mode == 4)))
+            {
+                useBus (2);
+                for (int i = 0; i < n; ++i) { busL[2][i] += busL[f][i]; busR[2][i] += busR[f][i]; }
+            }
+            else
+                for (int i = 0; i < n; ++i) { outLb[i] += busL[f][i]; outRb[i] += busR[f][i]; }
         }
     }
     if (used[3])
@@ -1293,15 +1486,42 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
 
     // ---------------- amp ----------------
     const float velSens = base[(size_t) g.velSens];
-    const float velGain = 1.0f - velSens + velSens * v.vel * v.vel;
+    const float velGain = 1.0f - velSens + velSens * v.vel * (vpv.on (ix.vx.velLinear) ? 1.0f : v.vel);
+    {
+        // voice level and pan ramp across the block, so fast modulation stays smooth
+        float pl, pr;
+        panGains (vpv.get (ix.vx.pan), pl, pr);
+        const float lvl = vpv.get (ix.vx.amp);
+        pl *= lvl; pr *= lvl;
+        if (v.outL < 0.0f) { v.outL = pl; v.outR = pr; }
+        if (pl != 1.0f || pr != 1.0f || v.outL != 1.0f || v.outR != 1.0f)
+        {
+            const float dl = (pl - v.outL) / (float) n, dr = (pr - v.outR) / (float) n;
+            for (int i = 0; i < n; ++i)
+            {
+                outLb[i] *= v.outL + dl * (float) (i + 1);
+                outRb[i] *= v.outR + dr * (float) (i + 1);
+            }
+            for (int c = 0; c < 2; ++c)
+                if (sent[c])
+                    for (int i = 0; i < n; ++i)
+                    {
+                        sendL[c][i] *= v.outL + dl * (float) (i + 1);
+                        sendR[c][i] *= v.outR + dr * (float) (i + 1);
+                    }
+        }
+        v.outL = pl; v.outR = pr;
+    }
     if (v.stealing)
     {
         for (int i = 0; i < n; ++i)
         {
             v.fade = std::max (0.0f, v.fade - v.fadeStep);
             const float a = ampBuf[i] * velGain * v.fade;
-            mixL[i] += outLb[i] * a;
-            mixR[i] += outRb[i] * a;
+            mixL[at + i] += outLb[i] * a;
+            mixR[at + i] += outRb[i] * a;
+            for (int c = 0; c < 2; ++c)
+                if (sent[c]) { sendMix[c][0][at + i] += sendL[c][i] * a; sendMix[c][1][at + i] += sendR[c][i] * a; }
         }
         if (v.fade <= 0.0f) v.active = false;
     }
@@ -1310,8 +1530,10 @@ void SynthEngine::renderVoice (Voice& v, int n) noexcept
         for (int i = 0; i < n; ++i)
         {
             const float a = ampBuf[i] * velGain;
-            mixL[i] += outLb[i] * a;
-            mixR[i] += outRb[i] * a;
+            mixL[at + i] += outLb[i] * a;
+            mixR[at + i] += outRb[i] * a;
+            for (int c = 0; c < 2; ++c)
+                if (sent[c]) { sendMix[c][0][at + i] += sendL[c][i] * a; sendMix[c][1][at + i] += sendR[c][i] * a; }
         }
     }
 

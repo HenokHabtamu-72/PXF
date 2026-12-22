@@ -37,6 +37,13 @@ void HeadlessSynth::load (const Preset& p)
     const auto values = resolvePresetValues (p);
     for (size_t i = 0; i < values.size(); ++i) store[i].store (values[i]);
     for (int i = 0; i < 8; ++i) eng->imports.load (i, p.tablePaths[(size_t) i], false);
+    for (int o = 0; o < kNumOsc; ++o)
+    {
+        const auto& path = p.samplePaths[(size_t) o];
+        if (path.isEmpty() || path == eng->getUserSamplePath (o)) continue;
+        juce::String error;
+        if (auto s = GrainSourceBank::loadFile (juce::File (path), error)) eng->setUserSample (o, std::move (s), path);
+    }
     applyPresetEngineState (p, *eng);
     eng->ensureResources();
 }

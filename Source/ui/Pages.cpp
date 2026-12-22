@@ -161,6 +161,7 @@ float OscDisplay::pv (const char* suffix) const
 bool OscDisplay::isInterestedInFileDrag (const juce::StringArray& files)
 {
     const int mode = (int) pv ("engine");
+    if (mode == engSample) return ! pendingGrain.valid() && AudioImport::acceptsSample (files);
     return (mode == engWavetable || mode == engSpectral || (mode == engGranular && ! pendingGrain.valid()))
            && AudioImport::acceptsDrop (files);
 }
@@ -190,7 +191,8 @@ void OscDisplay::timerCallback()
     stopTimer();
     auto loaded = pendingGrain.get();
     repaint();
-    if (proc.presetVersion.load() != loaded.presetVersion || (int) pv ("engine") != engGranular) return;
+    const int mode = (int) pv ("engine");
+    if (proc.presetVersion.load() != loaded.presetVersion || (mode != engGranular && mode != engSample)) return;
     if (loaded.sample == nullptr)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Planets", loaded.error);
@@ -209,7 +211,7 @@ void OscDisplay::timerCallback()
 void OscDisplay::importFile (const juce::File& file)
 {
     const int mode = (int) pv ("engine");
-    if (mode == engGranular)
+    if (mode == engGranular || mode == engSample)
     {
         if (pendingGrain.valid()) return;
         // Decode away from the host's UI and audio threads. Only the timer publishes the result.
@@ -250,7 +252,8 @@ void OscDisplay::importFile (const juce::File& file)
 void OscDisplay::refresh()
 {
     static const char* keys[] = { "engine", "table", "pos", "an_shape", "an_pw", "fm_ratio", "fm_index", "fm_fb", "fm_wave",
-                                  "gr_src", "gr_pos", "gr_size", "gr_spray", "gr_density", "add_partials", "add_tilt", "add_oddeven",
+                                  "gr_src", "gr_pos", "gr_size", "gr_spray", "gr_density", "gr_play",
+                                  "smp_start", "smp_end", "smp_loop", "smp_lstart", "smp_lend", "add_partials", "add_tilt", "add_oddeven",
                                   "add_formant", "add_famt", "add_fwidth", "add_comb", "add_combf", "add_stretch", "add_shimmer",
                                   "sp_partials", "sp_stretch", "sp_shift", "sp_oddeven", "sp_tilt", "sp_formant",
                                   "sp_fshift", "sp_seed", "sp_arrange", "sp_arr_amt", "sp_morph", "sp_btable", "sp_bpos",
@@ -272,7 +275,7 @@ void OscDisplay::refresh()
         h += proc.engine.lookup ((int) pv ("sp_btable")) ? 3000.0f : 0.0f;
     if (engine == engSpectral || engine == engWavetable || (engine == engFm && (int) pv ("fm_wave") == 4))
         h += proc.engine.lookup ((int) pv ("table")) != nullptr ? 5000.0f : 0.0f;
-    if (engine == engGranular)
+    if (engine == engGranular || engine == engSample)
     {
         const int s = (int) pv ("gr_src");
         h += (s == 0 ? proc.engine.getUserSample (o) : proc.engine.grains().get (s)) != nullptr ? 7000.0f : 0.0f;
@@ -292,14 +295,14 @@ void OscDisplay::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) r.getCentreY(), r.getX() + 6.0f, r.getRight() - 6.0f);
 
     const int engine = (int) pv ("engine");
-    if (dragName.isNotEmpty() || (engine == engGranular && pendingGrain.valid()))
+    if (dragName.isNotEmpty() || ((engine == engGranular || engine == engSample) && pendingGrain.valid()))
     {
         const bool dragging = dragName.isNotEmpty();
         g.setColour (theme().accent);
         if (dragging) g.drawRoundedRectangle (r.reduced (2), 6, 1.5f);
         g.setFont (Fonts::title (20));
         g.setColour (wellText());
-        g.drawText (! dragging ? "Loading sample" : engine == engGranular ? "Drop to granulate" : "Drop to import",
+        g.drawText (! dragging ? "Loading sample" : engine == engGranular ? "Drop to granulate" : engine == engSample ? "Drop to play" : "Drop to import",
                     r.translated (0, dragging ? -16.0f : 0.0f), juce::Justification::centred);
         g.setFont (Fonts::regular (16));
         g.setColour (wellDim());
@@ -330,7 +333,8 @@ void OscDisplay::paint (juce::Graphics& g)
             else paintCycle (g, r, engine);
             break;
         case engAdditive: paintAdditive (g, r); break;
-        case engGranular: paintGrains (g, r); break;
+        case engGranular:
+        case engSample: paintGrains (g, r); break;
         case engSpectral:
         {
             OscBlock block;
@@ -659,6 +663,15 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
     const auto label = s == 0 && src != nullptr ? src->name : names[juce::jlimit (0, names.size() - 1, s)];
     g.drawText (label, r.reduced (12, 8).removeFromTop (16), juce::Justification::topLeft);
     auto area = r.reduced (14.0f, 26.0f);
+    if (src != nullptr && ! src->zones.empty())
+    {
+        int lo = 127, hi = 0;
+        for (const auto& z : src->zones) { lo = juce::jmin (lo, z.loKey); hi = juce::jmax (hi, z.hiKey); }
+        g.setColour (wellDim());
+        g.drawText (juce::String (src->zones.size()) + " recordings, " + juce::MidiMessage::getMidiNoteName (lo, true, true, 4) + " to "
+                        + juce::MidiMessage::getMidiNoteName (hi, true, true, 4), area, juce::Justification::centred, false);
+        return;
+    }
     if (src == nullptr || src->length() < 16)
     {
         g.setColour (wellDim());
@@ -683,6 +696,28 @@ void OscDisplay::paintGrains (juce::Graphics& g, juce::Rectangle<float> r)
         for (auto& p : peaks) p /= mx;
     }
     const int cols = (int) peaks.size();
+    if ((int) pv ("engine") == engSample || (int) pv ("gr_play") > 0)
+    {
+        // the part that plays, and the loop inside it
+        const float from = pv ("smp_start"), to = pv ("smp_end");
+        for (int c = 0; c < cols; ++c)
+        {
+            const float rel = (float) c / (float) cols, x = area.getX() + area.getWidth() * rel;
+            const float h = peaks[(size_t) c] * area.getHeight() * 0.48f;
+            g.setColour (t.accent2.withAlpha (rel >= from && rel <= to ? 0.85f : 0.25f));
+            g.drawVerticalLine ((int) x, area.getCentreY() - h, area.getCentreY() + h);
+        }
+        if ((int) pv ("smp_loop") > 0)
+        {
+            const float a = juce::jmin (pv ("smp_lstart"), pv ("smp_lend")), b = juce::jmax (pv ("smp_lstart"), pv ("smp_lend"));
+            g.setColour (t.accent.withAlpha (0.12f));
+            g.fillRect (area.withX (area.getX() + area.getWidth() * a).withWidth (area.getWidth() * (b - a)));
+            g.setColour (t.accent);
+            for (float at : { a, b })
+                g.drawVerticalLine ((int) (area.getX() + area.getWidth() * at), area.getY(), area.getBottom());
+        }
+        return;
+    }
     const float pos = pv ("gr_pos"), spray = pv ("gr_spray"), size = pv ("gr_size");
     const float lenSec = (float) src->length() / src->sampleRate;
     const float sprayW = spray * 0.5f;
@@ -745,6 +780,18 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
                  &addKnob (d.holder, pre + "gr_scan", "Scan"), &addKnob (d.holder, pre + "gr_pitch_rand", "Pitch Rnd"),
                  &addKnob (d.holder, pre + "gr_shape", "Window"), &addKnob (d.holder, pre + "gr_reverse", "Reverse"),
                  &addKnob (d.holder, pre + "gr_stereo", "Stereo") };
+        d.grPlay = &addChoice (d.holder, pre + "gr_play");
+        d.grPlay->setTooltip ("Cloud scatters grains, Scan and Stretch play through the sound");
+        d.smp = { &addKnob (d.holder, pre + "smp_start", "Start"), &addKnob (d.holder, pre + "smp_end", "End"),
+                  &addKnob (d.holder, pre + "smp_lstart", "Loop Start"), &addKnob (d.holder, pre + "smp_lend", "Loop End"),
+                  &addKnob (d.holder, pre + "smp_fade", "Crossfade"), &addKnob (d.holder, pre + "smp_root", "Root Key"),
+                  &addKnob (d.holder, pre + "key_lo", "Low Key"), &addKnob (d.holder, pre + "key_hi", "High Key") };
+        d.smpLoop = &addChoice (d.holder, pre + "smp_loop");
+        d.smpSlice = &addChoice (d.holder, pre + "smp_slice");
+        d.smpTrack = &addSwitch (d.holder, pre + "smp_track", "KEY TRACK");
+        d.smpReverse = &addSwitch (d.holder, pre + "smp_reverse", "REVERSE");
+        setupCaption (d.capLoop, d.holder, "LOOP");
+        setupCaption (d.capSlice, d.holder, "SLICES");
         d.warp1 = &addChoice (d.holder, pre + "warp1");
         d.w1 = &addKnob (d.holder, pre + "warp1_amt", "Warp 1");
         d.warp2 = &addChoice (d.holder, pre + "warp2");
@@ -811,6 +858,7 @@ OscPage::OscPage (PlanetsProcessor& p) : Page (p)
     addKnob (noiseHolder, "noise_color", "Color");
     addKnob (noiseHolder, "noise_track", "Key Trk");
     addChoice (noiseHolder, "noise_route");
+    addKnob (subHolder, "sub_coarse", "Tune");
     select (0);
 }
 
@@ -878,7 +926,7 @@ void OscPage::resized()
         subHolder.getChildComponent (1)->setBounds (head.removeFromRight (100).withSizeKeepingCentre (96, 20));
         auto foot = a.removeFromBottom (24);
         subHolder.getChildComponent (5)->setBounds (foot.removeFromRight (128).withSizeKeepingCentre (128, 20));
-        layoutRow (a.reduced (40, 2), { subHolder.getChildComponent (3), subHolder.getChildComponent (4) }, 10);
+        layoutRow (a.reduced (12, 2), { subHolder.getChildComponent (3), subHolder.getChildComponent (4), subHolder.getChildComponent (6) }, 8);
     }
     {
         auto a = noiseHolder.getLocalBounds().reduced (8, 4);
@@ -898,14 +946,16 @@ void OscPage::layoutDetail (Detail& d, int osc)
     const int eng = (int) value (pre + "engine");
     const int fmWave = (int) value (pre + "fm_wave");
     d.shownEngine = eng;
-    for (auto* arr : { &d.wt, &d.an, &d.fm, &d.add, &d.gr, &d.modal, &d.chaos, &d.spec })
+    for (auto* arr : { &d.wt, &d.an, &d.fm, &d.add, &d.gr, &d.modal, &d.chaos, &d.spec, &d.smp })
         for (auto* c : *arr) c->setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { d.grPlay, d.smpLoop, d.smpSlice, d.smpTrack, d.smpReverse, &d.capLoop, &d.capSlice })
+        c->setVisible (false);
 
     auto a = d.holder.getLocalBounds().reduced (10, 4);
     auto head = a.removeFromTop (32);
     head.removeFromLeft (230);
-    d.display->setInterceptsMouseClicks (eng == engWavetable || eng == engSpectral || eng == engGranular, false);
-    d.load.setButtonText (eng == engGranular ? "Load sample" : "Import");
+    d.display->setInterceptsMouseClicks (eng == engWavetable || eng == engSpectral || eng == engGranular || eng == engSample, false);
+    d.load.setButtonText (eng == engGranular || eng == engSample ? "Load sample" : "Import");
     if (eng == engWavetable || eng == engSpectral)
     {
         d.load.setVisible (true);
@@ -916,12 +966,17 @@ void OscPage::layoutDetail (Detail& d, int osc)
         d.table->setVisible (true);
         d.table->setBounds (head.removeFromRight (300).withSizeKeepingCentre (300, 22));
     }
-    if (eng == engGranular)
+    if (eng == engGranular || eng == engSample)
     {
         d.grSrc->setVisible (true);
         d.load.setVisible (true);
         d.load.setBounds (head.removeFromRight (110).withSizeKeepingCentre (106, 22));
-        d.grSrc->setBounds (head.removeFromRight (210).withSizeKeepingCentre (204, 22));
+        d.grSrc->setBounds (head.removeFromRight (eng == engGranular ? 180 : 210).reduced (3, 0).withSizeKeepingCentre (eng == engGranular ? 174 : 204, 22));
+    }
+    if (eng == engGranular)
+    {
+        d.grPlay->setVisible (true);
+        d.grPlay->setBounds (head.removeFromRight (100).withSizeKeepingCentre (94, 22));
     }
     auto scope = a.removeFromTop (juce::jmax (150, a.getHeight() - 3 * 74 - 8));
     d.display->setBounds (scope.withHeight (scope.getHeight() + (eng == engWavetable ? 80 : 0)));
@@ -945,6 +1000,8 @@ void OscPage::layoutDetail (Detail& d, int osc)
             for (int i = 2; i < d.gr.size(); ++i) comps.add (d.gr[i]);
             break;
 
+        case engSample: comps.addArray (d.smp); break;
+
         case engModal: for (int i = 0; i < 7; ++i) comps.add (d.modal[i]); break;
 
         case engChaos: for (int i = 0; i < 7; ++i) comps.add (d.chaos[i]); break;
@@ -954,7 +1011,7 @@ void OscPage::layoutDetail (Detail& d, int osc)
         default: break;
     }
     for (auto* c : comps) c->setVisible (true);
-    flowRow (row, comps, 64, 120);
+    flowRow (row, comps, eng == engSample ? 58 : 64, 120);
     if (eng == engFm)
     {
         int x = row.getX() + 64 * (fmWave == 4 ? 4 : 3) + 8;
@@ -981,6 +1038,18 @@ void OscPage::layoutDetail (Detail& d, int osc)
     d.drift->setBounds (row.removeFromLeft (64));
     d.fine->setBounds (row.removeFromLeft (64));
     d.coarse->setBounds (row.removeFromLeft (64));
+
+    if (eng == engSample)
+    {
+        auto end = juce::Rectangle<int> (rows23.getX() + 58 * 8 + 6, rows23.getY() - 74, rows23.getWidth() - 58 * 8 - 6, 74);
+        placeCombo (d.smpLoop, &d.capLoop, end.removeFromLeft (end.getWidth() / 2));
+        placeCombo (d.smpSlice, &d.capSlice, end);
+        for (auto* c : std::initializer_list<juce::Component*> { d.smpLoop, d.smpSlice, d.smpTrack, d.smpReverse, &d.capLoop, &d.capSlice }) c->setVisible (true);
+        auto last = row;
+        last.removeFromLeft (4);
+        d.smpTrack->setBounds (last.withHeight (37).withWidth (juce::jmin (112, last.getWidth())).withSizeKeepingCentre (juce::jmin (108, last.getWidth()), 22));
+        d.smpReverse->setBounds (d.smpTrack->getBounds().translated (0, 34));
+    }
 
     // the modal engine has no warps, phase or unison: its own controls take those places
     const bool modal = eng == engModal;
@@ -1032,7 +1101,8 @@ void OscPage::layoutDetail (Detail& d, int osc)
 void OscPage::paint (juce::Graphics& g)
 {
     const auto& t = theme();
-    static const char* engNames[] = { "Wavetable", "Analog", "FM", "Additive", "Granular", "Modal", "Chaos", "Spectral" };
+    static const char* engNames[] = { "Wavetable", "Analog", "FM", "Additive", "Granular", "Modal", "Chaos", "Spectral", "Sample" };
+    static_assert (std::size (engNames) == kNumEngines);
     for (int i = 0; i < 4; ++i)
     {
         const auto& c = cards[(size_t) i];
@@ -1151,7 +1221,8 @@ void OscPage::refresh()
 void OscPage::chooseSample (int osc)
 {
     const int engine = (int) value (oscPrefix (osc) + "engine");
-    chooser = std::make_unique<juce::FileChooser> (engine == engGranular ? "Load a sample to granulate" : "Import a table or audio", juce::File(), AudioImport::fileFilter);
+    chooser = std::make_unique<juce::FileChooser> (engine == engGranular || engine == engSample ? "Load a sample" : "Import a table or audio", juce::File(),
+                                                   engine == engSample ? AudioImport::sampleFilter : AudioImport::fileFilter);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this, osc, engine] (const juce::FileChooser& fc)
     {
@@ -1560,6 +1631,7 @@ ModPage::ModPage (PlanetsProcessor& p) : Page (p)
         addKnob (h, pre + "delay", "Delay");  // 6
         addKnob (h, pre + "rise", "Rise");    // 7
         addKnob (h, pre + "smooth", "Smooth");// 8
+        addKnob (h, pre + "speed", "Speed");  // 9, how fast a synced LFO runs against its division
     }
     editor = std::make_unique<LfoEditor> (p);
     addAndMakeVisible (*editor);
@@ -1687,6 +1759,7 @@ void ModPage::resized()
             h.getChildComponent (3)->setBounds (top.reduced (3, 5));
             layoutRow (k.reduced (0, 4), { h.getChildComponent (2), h.getChildComponent (5), h.getChildComponent (6),
                                            h.getChildComponent (7), h.getChildComponent (8) }, 2);
+            h.getChildComponent (9)->setBounds (h.getChildComponent (2)->getBounds());   // Speed takes the place of Rate while synced
         }
     }
     {
@@ -1847,6 +1920,7 @@ void ModPage::refresh()
         auto& h = lfoHolders[(size_t) i];
         const bool sync = value ("lfo" + juce::String (i + 1) + "_sync") > 0.5f;
         h.getChildComponent (2)->setVisible (! sync);
+        h.getChildComponent (9)->setVisible (sync);
         h.getChildComponent (3)->setVisible (sync);
     }
     if (orbitsMoved)
@@ -2064,20 +2138,119 @@ void FxPage::FxPanel::paint (juce::Graphics& g)
     g.drawText (sentenceCase (ParamRegistry::fxNames()[fx]), 50, 7, 200, 22, juce::Justification::centredLeft, false);
 }
 
+namespace { constexpr int kFxRow = 84; }
+
 void FxPage::FxPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 6);
     auto head = r.removeFromTop (24);
     if (on != nullptr) on->setBounds (head.removeFromLeft (34).withSizeKeepingCentre (34, 18));
-    int x = r.getX();
-    for (auto* c : controls)
+    if (add != nullptr) add->setBounds (head.removeFromRight (96).withSizeKeepingCentre (96, 20));
+    head.removeFromRight (8);
+    if (chain != nullptr) chain->setBounds (head.removeFromRight (84).withSizeKeepingCentre (84, 20));
+    int x = r.getX(), y = r.getY();
+    for (auto& control : controls)
     {
-        const bool isKnob = dynamic_cast<Knob*> (c) != nullptr;
-        const int w = isKnob ? 70 : 130;
-        if (isKnob) c->setBounds (x, r.getY(), w, r.getHeight());
-        else c->setBounds (x + 4, r.getCentreY() - 11, w - 8, 22);
-        x += w;
+        if (! control.c->isVisible()) continue;
+        if (x + control.width > r.getRight() && x > r.getX()) { x = r.getX(); y += kFxRow; }
+        const juce::Rectangle<int> cell (x, y, control.width, kFxRow - 4);
+        if (dynamic_cast<Knob*> (control.c) != nullptr) control.c->setBounds (cell);
+        else control.c->setBounds (cell.withSizeKeepingCentre (control.width - 8, 22));
+        x += control.width;
     }
+}
+
+int FxPage::FxPanel::arrange (const FxPage& page, int width)
+{
+    int x = 0, count = 1;
+    for (auto& control : controls)
+    {
+        const bool shown = page.wanted (fx, control.id);
+        control.c->setVisible (shown);
+        if (! shown) continue;
+        if (x + control.width > width - 20 && x > 0) { x = 0; ++count; }
+        x += control.width;
+    }
+    return 32 + count * kFxRow;
+}
+
+/** Controls that do nothing in the current mode stay out of the way. */
+bool FxPage::wanted (int fx, const juce::String& id) const
+{
+    const auto pre = "fx_" + ParamRegistry::fxIds()[fx] + "_";
+    const auto key = id.substring (pre.length());
+    if (fxBase (fx) == fxOtt)
+    {
+        const bool adjustable = value (pre + "mode") > 0.5f;
+        if (key == "thresh" || key == "tlow" || key == "thigh" || key == "range" || key == "attack" || key == "release") return adjustable;
+        if (key == "time") return ! adjustable;
+    }
+    if (fxBase (fx) == fxEq && (key.startsWith ("a_") || key.startsWith ("b_")) && ! key.endsWith ("type"))
+    {
+        const int type = (int) value (pre + key.substring (0, 2) + "type");
+        return type > 0 && (type < 3 || ! key.endsWith ("gain"));
+    }
+    if (fxBase (fx) == fxDelay || fxBase (fx) == fxRedshift)
+    {
+        const bool sync = value (pre + "sync") > 0.5f;
+        if (key == "div") return sync;
+        if (key == "time") return ! sync;
+    }
+    return true;
+}
+
+bool FxPage::usesChains() const
+{
+    const auto& reg = ParamRegistry::get();
+    for (int f = 0; f < kNumFx; ++f)
+        if (isOn (f) && value (reg.def (reg.idx().fx[(size_t) f].chain).id) > 0.5f) return true;
+    for (auto& row : sends.rows)
+        if (value (row.on) > 0.5f)
+            for (auto* k : row.knobs)
+                if (const float v = value (ParamRegistry::get().def (k->paramIndex()).id); k == row.knobs.getFirst() ? v < 1.0f : v > 0.0f) return true;
+    return false;
+}
+
+int64_t FxPage::shape() const
+{
+    uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h] (bool b) { h = (h ^ (b ? 2u : 1u)) * 1099511628211ull; };
+    for (int f = 0; f < kNumFx; ++f)
+    {
+        mix (isOn (f));
+        if (isOn (f))
+            for (auto& control : panels[(size_t) f]->controls) mix (wanted (f, control.id));
+    }
+    mix (usesChains());
+    for (auto& row : sends.rows) mix (value (row.on) > 0.5f);
+    return (int64_t) h;
+}
+
+int FxPage::SendsPanel::arrange (const FxPage& page, int width)
+{
+    int count = 0;
+    for (auto& row : rows)
+    {
+        row.shown = page.value (row.on) > 0.5f;
+        row.r = {};
+        for (auto* k : row.knobs) k->setVisible (row.shown);
+        if (! row.shown) continue;
+        const int w = (width - 20) / 2;
+        row.r = { 10 + (count % 2) * w, 30 + (count / 2) * kFxRow, w, kFxRow };
+        auto cells = row.r.withTrimmedLeft (90);
+        for (auto* k : row.knobs) k->setBounds (cells.removeFromLeft (74).withTrimmedBottom (4));
+        ++count;
+    }
+    return count == 0 ? 0 : 32 + ((count + 1) / 2) * kFxRow;
+}
+
+void FxPage::SendsPanel::paint (juce::Graphics& g)
+{
+    drawPanel (g, getLocalBounds().toFloat().reduced (0.0f, 3.0f), "Sends", true);
+    g.setFont (Fonts::ui (15.0f));
+    g.setColour (theme().text);
+    for (auto& row : rows)
+        if (row.shown) g.drawText (row.name, row.r.withTrimmedLeft (6).withWidth (84), juce::Justification::centredLeft, false);
 }
 
 FxPage::FxPage (PlanetsProcessor& p) : Page (p)
@@ -2096,19 +2269,77 @@ FxPage::FxPage (PlanetsProcessor& p) : Page (p)
         panels[(size_t) f] = panel;
         panel->fx = f;
         panel->on = &addSwitch (*panel, reg.def (fi.on).id);
-        const juce::String fxName = ParamRegistry::fxNames()[f];
+        const int prefix = ParamRegistry::fxPrefix (f).length();
         for (int k = 0; k < fi.numP; ++k)
         {
             const auto& d = reg.def (fi.p[(size_t) k]);
-            const juce::String lbl = d.name.fromFirstOccurrenceOf (" ", false, false);
-            if (d.kind == PKind::Choice) panel->controls.add (&addChoice (*panel, d.id));
-            else if (d.kind == PKind::Bool) panel->controls.add (&addSwitch (*panel, d.id, lbl));
-            else panel->controls.add (&addKnob (*panel, d.id, lbl));
+            const juce::String lbl = d.name.substring (prefix);
+            if (d.kind == PKind::Choice) panel->controls.push_back ({ &addChoice (*panel, d.id), d.id, 130 });
+            else if (d.kind == PKind::Bool) panel->controls.push_back ({ &addSwitch (*panel, d.id, lbl), d.id, 100 });
+            else panel->controls.push_back ({ &addKnob (*panel, d.id, lbl), d.id, 70 });
         }
-        if (fi.mix >= 0) panel->controls.add (&addKnob (*panel, reg.def (fi.mix).id, "Mix"));
+        if (fi.mix >= 0) panel->controls.push_back ({ &addKnob (*panel, reg.def (fi.mix).id, "Mix"), reg.def (fi.mix).id, 70 });
+        panel->chain = &addChoice (*panel, reg.def (fi.chain).id);
+        panel->chain->setTooltip ("Main processes the whole sound. A and B run beside it and process what the sources send them.");
+
+        bool hasCopies = false;
+        for (int c = kNumFxFirst; c < kNumFx; ++c) hasCopies = hasCopies || (fxBase (c) == fxBase (f) && c != fxTone);
+        if (hasCopies)
+        {
+            panel->add = std::make_unique<juce::TextButton> ("Add another");
+            panel->add->setTooltip ("Adds a second copy of this effect right after it");
+            panel->add->onClick = [this, f] { duplicate (f); };
+            panel->addAndMakeVisible (*panel->add);
+        }
         rack.addChildComponent (panel);
     }
+    for (const auto& [id, name] : { std::pair<const char*, const char*> { "oscA", "Osc A" }, { "oscB", "Osc B" }, { "oscC", "Osc C" }, { "oscD", "Osc D" },
+                                    { "sub", "Sub" }, { "noise", "Noise" }, { "filt1", "Filter 1" }, { "filt2", "Filter 2" }, { "filt3", "Filter 3" } })
+    {
+        const juce::String pre = juce::String (id) + "_";
+        SendsPanel::Row row { name, pre + "on", { &addKnob (sends, pre + "main", "Main"), &addKnob (sends, pre + "send_a", "Chain A"),
+                                                  &addKnob (sends, pre + "send_b", "Chain B") }, {}, false };
+        if (reg.find (pre + "split") >= 0) row.knobs.add (&addKnob (sends, pre + "split", "To filter 2"));
+        sends.rows.push_back (std::move (row));
+    }
+    rack.addChildComponent (sends);
     lastOrder.fill (-1);
+}
+
+bool FxPage::isOn (int fx) const
+{
+    const auto& reg = ParamRegistry::get();
+    return value (reg.def (reg.idx().fx[(size_t) fx].on).id) > 0.5f;
+}
+
+void FxPage::duplicate (int fx)
+{
+    int copy = -1;
+    for (int c = kNumFxFirst; c < kNumFx && copy < 0; ++c)
+        if (fxBase (c) == fxBase (fx) && c != fx && ! isOn (c)) copy = c;
+    if (copy < 0) return;
+
+    const auto& reg = ParamRegistry::get();
+    auto set = [&] (int index, float plain)
+    {
+        if (auto* p = proc.apvts.getParameter (reg.def (index).id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (plain));
+            p->endChangeGesture();
+        }
+    };
+    const auto& from = reg.idx().fx[(size_t) fx];
+    const auto& to = reg.idx().fx[(size_t) copy];
+    for (int k = 0; k < std::min (from.numP, to.numP); ++k) set (to.p[(size_t) k], value (reg.def (from.p[(size_t) k]).id));
+    if (from.mix >= 0 && to.mix >= 0) set (to.mix, value (reg.def (from.mix).id));
+    set (to.on, 1.0f);
+
+    const auto order = proc.engine.fx.getOrder();
+    const int at = (int) (std::find (order.begin(), order.end(), fx) - order.begin());
+    const int now = (int) (std::find (order.begin(), order.end(), copy) - order.begin());
+    proc.engine.fx.move (now, now > at ? at + 1 : at);
+    layoutRack();
 }
 
 void FxPage::resized()
@@ -2126,30 +2357,46 @@ void FxPage::layoutRack()
     const auto order = proc.engine.fx.getOrder();
     auto a = listR.reduced (8, 4);
     a.removeFromTop (24);
-    const int rh = juce::jmin (30, a.getHeight() / kNumFx);
+    rows.clear();
     for (int pos = 0; pos < kNumFx; ++pos)
+        if (order[(size_t) pos] < kNumFxFirst || isOn (order[(size_t) pos])) rows.push_back (pos);
+    const int rh = juce::jmin (30, a.getHeight() / juce::jmax (1, (int) rows.size()));
+    for (auto* s : rowSwitch) s->setVisible (false);
+    for (auto& r : rowR) r = {};
+    for (int row = 0; row < (int) rows.size(); ++row)
     {
-        const int f = order[(size_t) pos];
-        rowR[(size_t) pos] = { a.getX(), a.getY() + pos * rh, a.getWidth(), rh };
+        const int pos = rows[(size_t) row], f = order[(size_t) pos];
+        rowR[(size_t) pos] = { a.getX(), a.getY() + row * rh, a.getWidth(), rh };
+        rowSwitch[(size_t) f]->setVisible (true);
         rowSwitch[(size_t) f]->setBounds (rowR[(size_t) pos].withTrimmedLeft (22).withWidth (34).withSizeKeepingCentre (34, 16));
     }
     int y = 0;
     const int w = view.getWidth() - view.getScrollBarThickness();
+    sends.setVisible (usesChains());
+    if (sends.isVisible())
+    {
+        const int h = sends.arrange (*this, w);
+        sends.setBounds (0, y, w, h);
+        y += h;
+    }
     for (int pos = 0; pos < kNumFx; ++pos)
     {
         const int f = order[(size_t) pos];
         auto* panel = panels[(size_t) f];
-        const bool on = value (ParamRegistry::get().def (ParamRegistry::get().idx().fx[(size_t) f].on).id) > 0.5f;
+        const bool on = isOn (f);
         panel->setVisible (on);
         if (on)
         {
-            panel->setBounds (0, y, w, 116);
-            y += 116;
+            const int h = panel->arrange (*this, w);
+            panel->setBounds (0, y, w, h);
+            panel->resized();
+            y += h;
         }
         lastOn[(size_t) f] = on;
     }
     rack.setSize (w, juce::jmax (y, 10));
     lastOrder = order;
+    lastShape = shape();
     repaint();
 }
 
@@ -2158,7 +2405,7 @@ void FxPage::paint (juce::Graphics& g)
     const auto& t = theme();
     drawPanel (g, listR.toFloat(), "FX chain");
     const auto order = proc.engine.fx.getOrder();
-    for (int pos = 0; pos < kNumFx; ++pos)
+    for (int pos : rows)
     {
         const int f = order[(size_t) pos];
         auto r = rowR[(size_t) pos];
@@ -2177,7 +2424,7 @@ void FxPage::paint (juce::Graphics& g)
             g.fillRect (r.getX() + 4, r.getCentreY() - 3 + k * 3, 10, 1);
         const bool on = lastOn[(size_t) f];
         g.setColour (on ? t.text : t.dim);
-        g.setFont (Fonts::ui (15.0f));
+        g.setFont (Fonts::ui (r.getHeight() < 22 ? 13.0f : 15.0f));
         g.drawText (sentenceCase (ParamRegistry::fxNames()[f]), r.withTrimmedLeft (64), juce::Justification::centredLeft, false);
         const float act = juce::jlimit (0.0f, 1.0f, proc.engine.fx.activity[(size_t) f].load() * 2.0f);
         drawLed (g, { (float) r.getRight() - 12.0f, (float) r.getCentreY() }, 2.5f, on ? act : 0.0f);
@@ -2196,17 +2443,14 @@ void FxPage::refresh()
 {
     Page::refresh();
     const auto order = proc.engine.fx.getOrder();
-    bool changed = order != lastOrder;
-    for (int f = 0; f < kNumFx && ! changed; ++f)
-        changed = (value (ParamRegistry::get().def (ParamRegistry::get().idx().fx[(size_t) f].on).id) > 0.5f) != lastOn[(size_t) f];
-    if (changed) layoutRack();
+    if (order != lastOrder || shape() != lastShape) layoutRack();
     else repaint (listR);
 }
 
 void FxPage::mouseDown (const juce::MouseEvent& e)
 {
     dragFrom = dragTo = -1;
-    for (int pos = 0; pos < kNumFx; ++pos)
+    for (int pos : rows)
         if (rowR[(size_t) pos].contains (e.getPosition()) && (e.x <= rowR[(size_t) pos].getX() + 18 || e.x > rowR[(size_t) pos].getX() + 58)) dragFrom = pos;
     if (dragFrom >= 0)
     {
@@ -2219,7 +2463,7 @@ void FxPage::mouseDown (const juce::MouseEvent& e)
 void FxPage::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragFrom < 0) return;
-    for (int pos = 0; pos < kNumFx; ++pos)
+    for (int pos : rows)
         if (rowR[(size_t) pos].contains (juce::Point<int> (rowR[(size_t) pos].getCentreX(), e.y))) dragTo = pos;
     repaint (listR);
 }
@@ -2260,6 +2504,7 @@ GlobalPage::GlobalPage (PlanetsProcessor& p) : Page (p)
     addKnob (voiceH, "vel_sens", "Velocity");   // 7
     addKnob (voiceH, "analog", "Analog");       // 8
     addKnob (voiceH, "tune", "Tune");           // 9
+    addSwitch (voiceH, "osc_fine", "FULL RANGE"); // 10
 
     addKnob (masterH, "master", "Master");      // 0
     addSwitch (masterH, "limiter", "LIMITER");  // 1
@@ -2316,6 +2561,7 @@ void GlobalPage::resized()
         auto row = a.removeFromTop (34);
         voiceH.getChildComponent (1)->setBounds (row.removeFromLeft (100).reduced (2, 6));
         voiceH.getChildComponent (2)->setBounds (row.removeFromLeft (110).reduced (2, 6));
+        voiceH.getChildComponent (10)->setBounds (row.removeFromLeft (130).reduced (2, 6));
         voiceH.getChildComponent (4)->setBounds (row.removeFromRight (130).reduced (3, 5));
         auto k1 = a.removeFromTop (a.getHeight() / 2);
         layoutRow (k1, { voiceH.getChildComponent (0), voiceH.getChildComponent (3), voiceH.getChildComponent (5), voiceH.getChildComponent (6) }, 4);

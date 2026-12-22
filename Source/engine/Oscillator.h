@@ -25,6 +25,7 @@ struct OscBlock
     int uni = 1, uniMode = 0;
     float detune = 0.2f, blend = 0.75f, width = 0.8f;
     float driftCents = 0.0f;
+    bool fine = false;                  // full range: exact treble up to the top
     float anShape = 0.667f, anPw = 0.0f;
     float fmRatio = 1.0f, fmIndex = 0.0f, fmFb = 0.0f;
     int fmWave = 0;
@@ -34,6 +35,12 @@ struct OscBlock
     const GrainSource* grain = nullptr;
     float grPos = 0.3f, grSize = 0.08f, grDensity = 20, grSpray = 0.1f, grScan = 0, grPitchRand = 0;
     float grShape = 0.3f, grReverse = 0, grStereo = 0.5f;
+    const float* mod2 = nullptr;        // warp 2's own source (only when mod2Own is set)
+    bool mod2Own = false;
+    float smpStart = 0, smpEnd = 1, smpLoopStart = 0, smpLoopEnd = 1, smpFade = 0, smpRoot = 60;   // Sample engine
+    int smpLoop = 0;
+    bool smpTrack = true, smpReverse = false;
+    int grPlay = 0;                     // Granular: 0 cloud, 1 grains follow a playhead, 2 time stretch
     float velocity = 0.8f;              // note velocity of the voice
     int note = 60;                      // MIDI note of the voice
 
@@ -60,6 +67,13 @@ struct OscState
     float fmPhase[kMaxUnison] {};
     float fmPrev[kMaxUnison] {};
     float selfPrev[kMaxUnison] {};
+    float warpLp[2][kMaxUnison] {};     // one-pole state of the filter warps
+    double smpPos[kMaxUnison] {};       // Sample engine: read position, direction (0 = finished)
+    int smpDir[kMaxUnison] {};
+    double stretchPos[kMaxUnison][2] {};   // time stretch: the two overlapping read positions of each voice
+    bool stretchOn[2] {};
+    int stretchNew = 0;
+    float stretchWin = 1.0f;
     int driftCounter = 0;
 
     // additive (structure of arrays, padded to multiples of 4)
@@ -98,7 +112,7 @@ namespace Osc
 struct SubState { float phase = 0.0f; };
 namespace Sub
 {
-    void render (SubState& st, const Wavetable* basic, int shape, float hz, float sr, int n, float* mono) noexcept;
+    void render (SubState& st, const Wavetable* basic, int shape, float hz, float sr, int n, float* mono, bool fine = false) noexcept;
 }
 
 /** Noise generator with several characters. */

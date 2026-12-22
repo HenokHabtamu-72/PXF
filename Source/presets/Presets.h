@@ -27,10 +27,13 @@ struct Preset
     std::array<std::vector<LfoPoint>, kNumLfos> lfo;         // empty = default sine
     std::array<juce::String, kNumMacros> macroNames;
     std::array<juce::String, 8> tablePaths;
+    std::array<juce::String, kNumOsc> samplePaths;   // user samples of the oscillators
     juce::String fxOrder;
     juce::String motion;                                     // recorded motion lanes (MotionStore::toString)
     bool factory = true;
     juce::File file;
+    juce::String pack, slot;                                 // where a pack sound comes from
+    bool editable() const { return ! factory && pack.isEmpty(); }
 
     void set (const juce::String& id, float v)
     {
@@ -50,6 +53,20 @@ struct Preset
     static Preset fromTree (const juce::ValueTree& t);
 };
 
+/** A bank of sounds in one .planetspack file. */
+struct SoundPack
+{
+    juce::String name;                       // the file name: part of the favourites key, never change it
+    juce::File file;
+    juce::int64 bytes = 0, stamp = 0;
+    std::vector<Preset> sounds;
+
+    /** The name to show: a leading order number such as "02 " only sorts the files. */
+    juce::String label() const { return labelFor (name); }
+    static juce::String labelFor (const juce::String& packName);
+};
+using SoundPacks = std::vector<std::shared_ptr<const SoundPack>>;
+
 /** Factory banks (one per planet) plus the user's saved presets. */
 class PresetLibrary
 {
@@ -58,6 +75,12 @@ public:
     static const juce::StringArray& categories();
 
     static juce::File userFolder();
+    static juce::File packFolder();
+    /** Every pack in the folder. A file is read again only after it changed. Message thread only. */
+    static SoundPacks packs (const juce::File& folder);
+    static std::vector<Preset> loadPacks (const juce::File& folder);
+    static juce::Result createPack (const juce::File& folder, const juce::String& name,
+                                    const std::vector<const Preset*>& sounds);
     static std::vector<Preset> loadUserPresets();
     static bool saveUserPreset (const Preset& p, juce::String& error);
 

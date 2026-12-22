@@ -12,7 +12,8 @@ namespace planets
 /**
     Factory and user preset browser, shown over the synth.
 
-    Tabs filter by category (plus favorites and the user's own presets), the search box and the world
+    The top row picks a bank: every sound, the Planets factory sounds, one of the installed packs, the
+    favorites or the user's own presets. Tabs filter the bank by category, the search box and the world
     menu narrow the list further. One click loads a preset; resting the mouse on a row for a moment plays
     a short preview of it through the plugin's output. Stars mark favorites, which are shared by every
     instance and kept next to the user preset folder.
@@ -40,8 +41,15 @@ public:
     std::function<void (const Preset&, int factoryIndex)> onLoad;
     std::function<void()> onClose;
 
-    /** All, the eight categories, favorites, user. */
-    enum { tabAll = 0, tabFavorites = 9, tabUser = 10, kNumTabs = 11 };
+    enum class Bank { all, planets, pack, favorites, user };
+    /** Shows one bank; a pack is chosen by its file name. */
+    void setBank (Bank, const juce::String& packName = {});
+    Bank getBank() const noexcept { return bank; }
+    /** Loads the sound before (-1) or after (+1) the current one, in the list that contains it. */
+    void step (int delta);
+
+    /** All and the eight categories. */
+    enum { tabAll = 0, kNumTabs = 9 };
     void setTab (int t);
     int getTab() const noexcept { return tab; }
     int numShown() const noexcept { return (int) shown.size(); }
@@ -65,6 +73,12 @@ private:
 
     const Entry* entry (int row) const;
     void filter();
+    void rebuildBanks();
+    void layoutBanks();
+    void showMorePacks();
+    int currentRow() const;
+    void showBankOfCurrent();
+    bool canMakePack() const noexcept { return bank == Bank::favorites || bank == Bank::user; }
     bool matches (const Preset& p, const juce::StringArray& words, int world) const;
     juce::String tabName (int t) const;
     bool isCurrent (const Entry& e) const;
@@ -81,6 +95,8 @@ private:
     void confirmDelete (int row);
     void showSaveRow (bool show);
     void confirmSave();
+    void updateCollectionBar();
+    void createPack();
     void setStatus (const juce::String& s);
     void stopPreview();
     void repaintRow (int row);
@@ -94,13 +110,30 @@ private:
     std::unique_ptr<TabBar> tabBar;
     juce::ListBox list { "presets", this };
     juce::TextEditor search, renameBox, saveName;
-    juce::ComboBox worldBox, saveCategory;
+    juce::ComboBox worldBox, saveCategory, sortBox;
+    juce::TextButton createBtn { "Create pack" };
+    juce::TextEditor packName;
     juce::ToggleButton previewBtn { "Preview" };
     juce::Slider previewGain;
     juce::TextButton saveBtn { "Save" }, folderBtn { "Open folder" }, closeBtn { "Close" },
                      saveOk { "Save" }, saveCancel { "Cancel" };
 
+    /** One entry of the bank row. */
+    struct BankButton
+    {
+        Bank bank = Bank::all;
+        juce::String pack, label;
+        int count = 0;
+        std::unique_ptr<juce::TextButton> button;
+    };
+    std::vector<BankButton> banks;
+    juce::TextButton morePacks { "More" };
+    juce::Rectangle<int> bankArea;
+    Bank bank = Bank::planets;
+    juce::String bankPack;
+
     std::vector<Preset> user;
+    SoundPacks packs;
     std::vector<Entry> shown;
     std::array<int, kNumTabs> counts {};
     int tab = tabAll;
