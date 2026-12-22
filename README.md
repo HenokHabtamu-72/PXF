@@ -16,9 +16,9 @@ Open **Synth → Mod** to see how the patch moves. Four orbit modulators each ha
 
 | In Synth | What you can play with |
 | --- | --- |
-| Four oscillators | Wavetable, analog, FM, additive, granular, modal, Chaos and Spectral on each oscillator, plus sub and noise |
+| Four oscillators | Wavetable, analog, FM, additive, granular, modal, Chaos, Spectral and Sample on each oscillator, plus sub and noise |
 | Resonance | 12 materials, eight exciters, coupled bodies and shared note memory |
-| Tone | Three filters in series or parallel, audio-rate filter FM and 18 reorderable effects |
+| Tone | Three filters in series or parallel, audio-rate filter FM and 18 reorderable effects. Add copies of an effect or run two chains side by side |
 | Motion | Eight LFOs, four envelopes, four orbits, two motion recorders, a modulation matrix and an arpeggiator |
 
 Drag across the wavetable to scan its frames. Open **Mod sources** and drag a source onto a knob. Drop a WAV table with 2,048 samples per frame or a recording onto Wavetable or Spectral to fill one of eight shared slots. Keep the file in place for recall.
@@ -30,13 +30,13 @@ Drag across the wavetable to scan its frames. Open **Mod sources** and drag a so
 
 ### Drag samples from FL Studio
 
-Drag one audio file from the FL Studio Browser and release it over **Lab** to start **Match**. A clear single note works best. Hover to audition the four matches, then click one to load it.
+Drag one audio file from the FL Studio Browser and release it over **Lab** to start **Match**. A clear single note works best. Hover to audition the four matches, then click one to load it. Drop several files together to fill the **Morph** slots.
 
-To play the sample itself, select **Granular** in **Synth → Osc** and drop it onto the waveform. Dropping it on a Wavetable or Spectral display imports it into a user table instead. WAV, AIFF, FLAC, MP3 and OGG files are supported.
+To play the sample itself, select **Sample** or **Granular** in **Synth → Osc** and drop it onto the waveform. Dropping it on a Wavetable or Spectral display imports it into a user table instead. WAV, AIFF, FLAC, MP3 and OGG files are supported. **Sample** also plays SFZ instruments.
 
 ## Find a sound
 
-Hover to audition **245 factory presets**. Filter by world, star favourites and save your own.
+Hover to audition **245 factory presets**. Filter by world, star favourites and save your own. Sort favourites by type or planet, then turn them into a pack. Every pack in `Documents/Planets/Packs` appears as its own bank.
 
 | Arps | Basses | Synths | Keys | Plucks | Leads | FX | Textures |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,8 +44,8 @@ Hover to audition **245 factory presets**. Filter by world, star favourites and 
 
 | Browse | Lab |
 | --- | --- |
-| ![Preset browser and world preview](docs/images/browser.png) | ![Four matches for a dropped sample in Lab](docs/images/lab.png) |
-| Pick a category or type part of a name. Hover to hear a patch, then click to load it. | Evolve variations, morph between presets or match a recorded note to four editable sounds. |
+| ![Preset browser and world preview](docs/images/browser.png) | ![Three sounds to morph and a family of variations in Lab](docs/images/lab.png) |
+| Pick a category or type part of a name. Hover to hear a patch, then click to load it. | Evolve variations, match a recorded note or morph up to four sounds. Click a slot to go back to its sound. |
 
 ## Cosmos
 
@@ -57,7 +57,7 @@ Drag a planet to turn it. Hover over a moon to see its name, orbital semi-major 
 | --- | --- |
 | ![Earth and the Moon in full screen](docs/images/earth.png) | ![Titan and smaller moons around Saturn](docs/images/saturn.png) |
 
-Double-click the sky for full screen. Use **←** and **→** to change worlds, **Space** to pause and **Esc** to return. **Menu → Reduce motion** pauses automatic rotation and disables transitions.
+Double-click the sky to fill the plug-in window with the orbit. Use **←** and **→** to change worlds, **Space** to pause and **Esc** to return. **Menu → Reduce motion** pauses automatic rotation and disables transitions.
 
 <details>
 <summary>Moon counts, orbital scale and imagery</summary>
