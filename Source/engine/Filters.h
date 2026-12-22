@@ -6,7 +6,7 @@ namespace planets
 {
 enum FilterType
 {
-    ftLp12 = 0, ftLp24, ftLadder, ftDiode, ftMs20Lp, ftHp12, ftHp24, ftMs20Hp, ftBp12, ftBp24,
+    ftLp12 = 0, ftLp24, ftLadder, ftDiode, ftScreamLp, ftHp12, ftHp24, ftScreamHp, ftBp12, ftBp24,
     ftNotch, ftPeak, ftAllpass, ftFormant, ftCombPlus, ftCombMinus, ftPhaser, ftDualPeak, ftMorph,
     ftPole6, ftPole12, ftPole18, ftPole24, ftClLp6, ftClLp12, ftClLp18, ftClLp24, ftClHp6, ftClHp12, ftClHp18, ftClHp24,
     ftClBp12, ftClBp24, ftClPk12, ftClPk24, ftClNt12, ftClNt24, ftAnLp, ftAnHp, ftAnBp, ftFlangePlus, ftFlangeMinus,

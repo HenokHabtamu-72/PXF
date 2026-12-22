@@ -140,11 +140,11 @@ void FilterUnit::processChannel (int c, int type, float* x, int n, float fc0, fl
             }
             break;
         }
-        case ftMs20Lp:
-        case ftMs20Hp:
+        case ftScreamLp:
+        case ftScreamHp:
         {
             const float k = 2.0f - 2.05f * res;
-            const bool hp = type == ftMs20Hp;
+            const bool hp = type == ftScreamHp;
             float g = g0;
             for (int i = 0; i < n; ++i, g += dg)
             {

@@ -150,7 +150,7 @@ def build():
     osc (p, "A", "wt", table="Saw Stack", pos=0.5, uni=5, detune=0.18, width=0.55, level=0.7)
     osc (p, "B", "wt", table="@Jupiter", pos=0.4, oct=-1, level=0.4)
     sub (p, "Sine", "-1", 0.5)
-    filt (p, 1, "MS-20 LP", 420.0, res=0.38, drive=0.35, key=0.25)
+    filt (p, 1, "Scream LP", 420.0, res=0.38, drive=0.35, key=0.25)
     amp (p, 0.003, 0.8, 0.9, 0.12)
     env (p, 2, 0.001, 0.35, 0.25, 0.2)
     p.m ("env2", "filt1_cutoff", p.octs ("filt1_cutoff", 2.4))
@@ -217,8 +217,8 @@ def build():
     p = new ("Callisto Stone", "Basses", "Callisto", "Hard, cratered square bass with a slow PWM grind.")
     osc (p, "A", "analog", an_shape=PULSE, an_pw=0.0, level=0.7)
     osc (p, "B", "analog", an_shape=SAW, fine=6.0, level=0.45)
-    filt (p, 1, "MS-20 HP", 55.0, res=0.15)
-    filt (p, 2, "MS-20 LP", 450.0, res=0.3, drive=0.3)
+    filt (p, 1, "Scream HP", 55.0, res=0.15)
+    filt (p, 2, "Scream LP", 450.0, res=0.3, drive=0.3)
     serial (p)
     amp (p, 0.001, 0.4, 0.6, 0.08)
     env (p, 2, 0.001, 0.18, 0.1, 0.1)
@@ -389,7 +389,7 @@ def build():
     tail (p, 170.0)
 
     # ---------------------------------------------------------------------------------------
-    p = new ("Sedna Deep Boom", "Basses", "Sedna", "A long 808-style boom from the far edge. Glide between overlapping notes.")
+    p = new ("Sedna Deep Boom", "Basses", "Sedna", "A long, tuned kick-style boom from the far edge. Glide between overlapping notes.")
     osc (p, "A", "analog", an_shape=SINE, level=0.9, phase=0.25, phase_rand=0.0)
     filt (p, 1, "LP 12", 3000.0, res=0.1)
     amp (p, 0.001, 1.6, 0.0, 0.4, dc=0.4)

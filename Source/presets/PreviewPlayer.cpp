@@ -56,63 +56,17 @@ PreviewPlayer::~PreviewPlayer()
 }
 
 // ------------------------------------------------------------------------------------------
-std::vector<HeadlessSynth::NoteEvent> PreviewPlayer::phraseFor (const Preset& p, double& seconds)
-{
-    std::vector<HeadlessSynth::NoteEvent> n;
-    const auto cat = PresetLibrary::normaliseCategory (p.category);
-    const bool arp = p.get ("arp_on", 0.0f) >= 0.5f;
-    auto note = [&] (int k, double start, double length, float vel = 0.85f) { n.push_back ({ k, vel, start, length }); };
-
-    if (arp || cat == "Arps")
-    {
-        for (int k : { 48, 55, 60, 63 }) note (k, 0.0, 2.6);
-        seconds = 3.4;
-    }
-    else if (cat == "Basses")
-    {
-        note (36, 0.00, 0.32, 0.95f);
-        note (36, 0.40, 0.28, 0.75f);
-        note (43, 0.75, 0.28, 0.85f);
-        note (39, 1.10, 0.28, 0.80f);
-        note (36, 1.45, 0.95, 0.95f);
-        seconds = 3.0;
-    }
-    else if (cat == "Leads")
-    {
-        note (60, 0.00, 0.28);
-        note (63, 0.30, 0.28);
-        note (67, 0.60, 0.28);
-        note (72, 0.90, 1.20, 0.9f);
-        seconds = 3.0;
-    }
-    else if (cat == "Plucks")
-    {
-        const int seq[] = { 60, 67, 72, 75, 79, 75, 72, 67 };
-        for (int i = 0; i < 8; ++i) note (seq[i], 0.2 * i, 0.15, i % 2 == 0 ? 0.9f : 0.75f);
-        seconds = 3.0;
-    }
-    else if (cat == "Keys")
-    {
-        for (int k : { 48, 55, 60, 63, 67 }) note (k, 0.0, 1.05);
-        for (int k : { 46, 53, 58, 62, 65 }) note (k, 1.15, 1.15, 0.8f);
-        seconds = 3.2;
-    }
-    else    // Synths, Textures, FX
-    {
-        for (int k : { 48, 55, 60, 63, 67 }) note (k, 0.0, 2.4, 0.8f);
-        seconds = 3.4;
-    }
-    return n;
-}
-
 void PreviewPlayer::renderClip (HeadlessSynth& synth, const Preset& p, double sampleRate, juce::AudioBuffer<float>& out)
 {
     if (std::abs (synth.getSampleRate() - sampleRate) > 0.5)
         synth.prepare (sampleRate);
-    synth.load (p);
-    double seconds = 3.0;
-    const auto notes = phraseFor (p, seconds);
-    synth.render (out, notes, seconds, 120.0);
+    // one held C5; sounds that leave that key empty (sliced samples, key ranges) use the nearest C that plays
+    for (const int note : { 60, 72, 48, 84, 36 })
+    {
+        synth.load (p);
+        synth.render (out, { { note, 0.85f, 0.0, 2.4 } }, 3.4, 120.0);
+        if (out.getMagnitude (0, out.getNumSamples()) > 0.001f) break;
+    }
 
     const int len = out.getNumSamples();
     for (int c = 0; c < out.getNumChannels(); ++c)

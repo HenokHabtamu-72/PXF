@@ -32,7 +32,7 @@ namespace Choices
     const juce::StringArray& noiseTypes()   { static const juce::StringArray a { "White", "Pink", "Brown", "Crackle", "Digital", "Vinyl", "Wind", "Tonal", "Filtered" }; return a; }
     const juce::StringArray& filterTypes()
     {
-        static const juce::StringArray a { "LP 12", "LP 24", "Ladder", "Diode", "MS-20 LP", "HP 12", "HP 24", "MS-20 HP",
+        static const juce::StringArray a { "LP 12", "LP 24", "Ladder", "Diode", "Scream LP", "HP 12", "HP 24", "Scream HP",
                                            "BP 12", "BP 24", "Notch", "Peak", "All-Pass", "Formant", "Comb +", "Comb -",
                                            "Phaser", "Dual Peak", "Morph",
                                            "Pole LP 6", "Pole LP 12", "Pole LP 18", "Pole LP 24",
@@ -77,11 +77,11 @@ juce::String ParamRegistry::fxPrefix (int fx)
 const juce::StringArray& ParamRegistry::fxNames()
 {
     static const juce::StringArray a { "DRIVE", "RINGS", "FILTER", "CHORUS", "FLANGER", "PHASER", "DIMENSION", "DELAY",
-                                       "REDSHIFT", "NEBULA", "ATMOS", "COMP", "OTT", "EQ", "LO-FI", "SHIFT", "GATE", "UTILITY",
+                                       "REDSHIFT", "NEBULA", "ATMOS", "COMP", "MULTIBAND", "EQ", "LO-FI", "SHIFT", "GATE", "UTILITY",
                                        "DRIVE 2", "DRIVE 3", "DRIVE 4", "EQ 2", "EQ 3", "EQ 4", "FILTER 2", "FILTER 3", "FILTER 4",
-                                       "OTT 2", "OTT 3", "COMP 2", "DELAY 2", "ATMOS 2", "UTILITY 2", "UTILITY 3", "CHORUS 2",
+                                       "MULTIBAND 2", "MULTIBAND 3", "COMP 2", "DELAY 2", "ATMOS 2", "UTILITY 2", "UTILITY 3", "CHORUS 2",
                                        "PHASER 2", "FLANGER 2", "SHIFT 2", "DIMENSION 2", "TONE",
-                                       "DRIVE 5", "DRIVE 6", "EQ 5", "EQ 6", "EQ 7", "EQ 8", "FILTER 5", "FILTER 6", "OTT 4", "OTT 5", "COMP 3", "DELAY 3", "UTILITY 4", "UTILITY 5", "UTILITY 6", "UTILITY 7" };
+                                       "DRIVE 5", "DRIVE 6", "EQ 5", "EQ 6", "EQ 7", "EQ 8", "FILTER 5", "FILTER 6", "MULTIBAND 4", "MULTIBAND 5", "COMP 3", "DELAY 3", "UTILITY 4", "UTILITY 5", "UTILITY 6", "UTILITY 7" };
     return a;
 }
 

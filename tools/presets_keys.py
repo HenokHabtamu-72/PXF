@@ -23,7 +23,7 @@ def tremolo (p, n=7, rate=4.5, depth=0.25, via="m1"):
 
 def build():
     # ---------------------------------------------------------------------------------------
-    p = new ("Lunar Rhodes", "Keys", "Luna", "A classic tine piano: the bell of the tine blooms with velocity, the tremolo sits on macro 1.")
+    p = new ("Lunar Tines", "Keys", "Luna", "A classic tine piano: the bell of the tine blooms with velocity, the tremolo sits on macro 1.")
     osc (p, "A", "fm", fm_ratio=1.0, fm_index=0.12, fm_fb=0.0, level=0.75)
     osc (p, "B", "fm", fm_ratio=14.0, fm_index=0.25, level=0.12)
     filt (p, 1, "LP 12", 5500.0, key=0.4)
@@ -44,7 +44,7 @@ def build():
     keys_space (p, mix=0.14)
 
     # ---------------------------------------------------------------------------------------
-    p = new ("Europa Wurli", "Keys", "Europa", "A reedy electric piano that growls when you dig in. Drive and tremolo are one turn away.")
+    p = new ("Europa Reed Piano", "Keys", "Europa", "A reedy electric piano that growls when you dig in. Drive and tremolo are one turn away.")
     osc (p, "A", "fm", fm_ratio=1.0, fm_index=0.22, fm_fb=0.12, fm_wave="Triangle", level=0.7)
     osc (p, "B", "wt", table="Reed", pos=0.3, level=0.25)
     filt (p, 1, "LP 12", 3200.0, res=0.1, key=0.5)
@@ -164,7 +164,7 @@ def build():
     p.m ("at", "fx_drive_amount", 0.2)
     p.macro (1, "Drawbars", [("oscB_pos", -0.4), ("oscB_level", 0.2)])
     p.macro (2, "Percussion", [("env2_decay", 0.1), ("oscA_add_oddeven", 0.2)])
-    p.macro (3, "Leslie", [("lfo1_rate", 0.4)])
+    p.macro (3, "Rotary", [("lfo1_rate", 0.4)])
     p.macro (4, "Overdrive", [("fx_drive_amount", 0.35)])
     drive (p, "Tube", 0.15, mix=0.8)
     chorus (p, mix=0.35, rate=1.0, depth=0.3, delay=5.0)
@@ -387,7 +387,7 @@ def build():
     keys_space (p, mix=0.12, mode="Room", decay=1.2)
 
     # ---------------------------------------------------------------------------------------
-    p = new ("Ring Mod Rhodes", "Keys", "Io", "A tine piano that turns alien on the mod wheel: ring modulation tracks the keys.")
+    p = new ("Ring Mod Tines", "Keys", "Io", "A tine piano that turns alien on the mod wheel: ring modulation tracks the keys.")
     osc (p, "A", "fm", fm_ratio=1.0, fm_index=0.14, level=0.7)
     osc (p, "B", "analog", an_shape=SINE, oct=1, semi=7, level=0.3)
     filt (p, 1, "LP 12", 6000.0, key=0.3)

@@ -50,9 +50,7 @@ public:
         Called by an internal timer while previews are active; offline tools call it directly. */
     void pump();
 
-    /** The notes a preview plays (by category; presets with the arpeggiator on hold a chord). */
-    static std::vector<HeadlessSynth::NoteEvent> phraseFor (const Preset& p, double& seconds);
-    /** Renders a preview clip on the calling thread (any thread except the audio thread). */
+    /** Renders a preview clip, a single held C5, on the calling thread (any thread except the audio thread). */
     static void renderClip (HeadlessSynth& synth, const Preset& p, double sampleRate, juce::AudioBuffer<float>& out);
     /** Cache identity: the preset key, plus the file time for user presets (re-saved = re-rendered). */
     static juce::String cacheKey (const Preset& p);

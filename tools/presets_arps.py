@@ -301,7 +301,7 @@ def build():
     p = new ("Euclid Machine", "Arps", "Mars", "A five-in-sixteen Euclidean gate over a fast arp: rolling, off-kilter, very danceable.")
     osc (p, "A", "wt", table="Digital Grit", pos=0.25, level=0.65)
     osc (p, "B", "analog", an_shape=SAW, oct=-1, level=0.35)
-    filt (p, 1, "MS-20 LP", 1500.0, res=0.35, drive=0.2, key=0.5)
+    filt (p, 1, "Scream LP", 1500.0, res=0.35, drive=0.2, key=0.5)
     amp (p, 0.001, 0.4, 0.6, 0.2)
     arp (p, "Up", "1/16", oct=2, gate=0.8)
     gate (p, "Euclid 5", "1/16", depth=0.85, smooth=0.1)

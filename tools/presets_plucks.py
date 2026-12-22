@@ -415,7 +415,7 @@ def build():
     p = new ("Rubber Planet Pluck", "Plucks", "HD 189733 b", "A bouncy rubber pluck with a pitch dip and a resonant snap. Fun in fast patterns.")
     osc (p, "A", "analog", an_shape=SAW, level=0.6)
     osc (p, "B", "analog", an_shape=PULSE, an_pw=0.4, oct=-1, level=0.35)
-    filt (p, 1, "MS-20 LP", 700.0, res=0.45, drive=0.2, key=0.5)
+    filt (p, 1, "Scream LP", 700.0, res=0.45, drive=0.2, key=0.5)
     pluck_amp (p, 0.3, 0.2)
     env (p, 2, 0.0, 0.14, 0.0, 0.1)
     p.m ("env2", "filt1_cutoff", p.octs ("filt1_cutoff", 3.0))

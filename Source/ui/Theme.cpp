@@ -125,8 +125,8 @@ juce::Font mono (float height)
 
 juce::String sentenceCase (const juce::String& s)
 {
-    static const juce::StringArray keep { "LFO", "LFOS", "FM", "AM", "RM", "FX", "EQ", "OTT", "ADSR", "LP", "HP", "BP", "PW",
-                                          "PWM", "MS-20", "WT", "MIDI", "CPU", "XY", "UI", "AT", "MW", "PB", "LR" };
+    static const juce::StringArray keep { "LFO", "LFOS", "FM", "AM", "RM", "FX", "EQ", "ADSR", "LP", "HP", "BP", "PW",
+                                          "PWM", "WT", "MIDI", "CPU", "XY", "UI", "AT", "MW", "PB", "LR" };
     juce::StringArray words;
     words.addTokens (s, " ", "");
     for (auto& w : words)
